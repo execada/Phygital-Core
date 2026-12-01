@@ -46,6 +46,7 @@ services:
       APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Moscow}
       DISCIPLINES: ${DISCIPLINES:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
     ports:
       - "127.0.0.1:8086:8080"
     healthcheck:

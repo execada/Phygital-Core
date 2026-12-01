@@ -162,3 +162,5 @@
 ## Служебные
 
 `GET /healthz` — процесс жив; `GET /readyz` — БД доступна.
+`GET /metrics` — метрики Prometheus. Доступ: с loopback-адреса, либо с `Authorization: Bearer $METRICS_TOKEN`/
+`X-Metrics-Token`, если токен задан; иначе 404.

@@ -20,7 +20,8 @@ REST API с префиксом `/api/v1`, JWT-авторизация, роли `
 - статистика: карточки + график по дням (пользователи, команды, приглашения, обращения, активность);
 - журнал действий администратора (append-only, переживает удаление сущностей);
 - загрузка изображений (JPEG/PNG/WebP/GIF, лимит 10 МБ), аватар;
-- rate limiting на регистрацию/вход/коды/форму, CORS, security-заголовки, graceful shutdown.
+- rate limiting на регистрацию/вход/коды/форму, CORS, security-заголовки, graceful shutdown;
+- метрики Prometheus на `GET /metrics` (HTTP-запросы, задержки, пул БД) без внешних зависимостей.
 
 ## Принятые решения (по согласованию с заказчиком)
 
@@ -49,6 +50,7 @@ internal/security    — JWT (HS256), bcrypt, коды
 internal/store       — PostgreSQL, миграции, запросы
 internal/api         — роутер, middleware, обработчики
 internal/mail        — Brevo API
+internal/metrics     — Prometheus-экспорт (/metrics)
 internal/store/migrations — SQL-миграции (embed, применяются на старте)
 deploy               — Caddy, install.sh, deploy.sh
 .github/workflows    — CI/CD
@@ -99,6 +101,7 @@ go run ./cmd/api
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | для bootstrap | первый администратор |
 | `APP_TIMEZONE` | нет | `Europe/Moscow` |
 | `MAX_UPLOAD_MB` | нет | лимит загрузки, по умолчанию 10 |
+| `METRICS_TOKEN` | нет | Bearer-токен для `GET /metrics`; пусто — метрики доступны только с loopback |
 | `DISCIPLINES` | нет | список дисциплин через запятую |
 
 ## API

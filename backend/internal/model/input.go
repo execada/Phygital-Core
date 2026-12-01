@@ -1,6 +1,5 @@
 package model
 
-
 type RegisterInput struct {
 	FirstName string `json:"firstName"`
 	LastName  string `json:"lastName"`
@@ -19,41 +18,41 @@ type ProfileInput struct {
 }
 
 type AdminUserInput struct {
-	FirstName string `json:"firstName"`
-	LastName  string `json:"lastName"`
-	Email     string `json:"email"`
-	Phone     string `json:"phone"`
-	Telegram  string `json:"telegram"`
-	BirthDate string `json:"birthDate"`
-	Bio       string `json:"bio"`
-	Avatar    string `json:"avatar"`
-	Role      Role   `json:"role"`
+	FirstName string     `json:"firstName"`
+	LastName  string     `json:"lastName"`
+	Email     string     `json:"email"`
+	Phone     string     `json:"phone"`
+	Telegram  string     `json:"telegram"`
+	BirthDate string     `json:"birthDate"`
+	Bio       string     `json:"bio"`
+	Avatar    string     `json:"avatar"`
+	Role      Role       `json:"role"`
 	Status    UserStatus `json:"status"`
-	Password  string `json:"password"`
+	Password  string     `json:"password"`
 }
 
 type TournamentInput struct {
-	Name              string     `json:"name"`
-	Discipline        string     `json:"discipline"`
-	Format            string     `json:"format"`
-	City              string     `json:"city"`
-	Venue             string     `json:"venue"`
-	ShortDescription  string     `json:"shortDescription"`
-	Description       string     `json:"description"`
-	StartAt           FlexTime  `json:"startAt"`
-	EndAt             FlexTime  `json:"endAt"`
-	RegistrationEndsAt *FlexTime `json:"registrationEndsAt"`
-	ImageURL          string     `json:"imageUrl"`
-	Rules             []string   `json:"rules"`
-	TeamSize          int        `json:"teamSize"`
-	MaxTeams          int        `json:"maxTeams"`
-	OrganizerName     string     `json:"organizerName"`
-	OrganizerURL      string     `json:"organizerUrl"`
-	Prize             string     `json:"prize"`
-	History           string     `json:"history"`
-	WinnerTeamID      *ID        `json:"winnerTeamId"`
-	Stages            []StageInput `json:"stages"`
-	Gallery           []string   `json:"gallery"`
+	Name               string       `json:"name"`
+	Discipline         string       `json:"discipline"`
+	Format             string       `json:"format"`
+	City               string       `json:"city"`
+	Venue              string       `json:"venue"`
+	ShortDescription   string       `json:"shortDescription"`
+	Description        string       `json:"description"`
+	StartAt            FlexTime     `json:"startAt"`
+	EndAt              FlexTime     `json:"endAt"`
+	RegistrationEndsAt *FlexTime    `json:"registrationEndsAt"`
+	ImageURL           string       `json:"imageUrl"`
+	Rules              []string     `json:"rules"`
+	TeamSize           int          `json:"teamSize"`
+	MaxTeams           int          `json:"maxTeams"`
+	OrganizerName      string       `json:"organizerName"`
+	OrganizerURL       string       `json:"organizerUrl"`
+	Prize              string       `json:"prize"`
+	History            string       `json:"history"`
+	WinnerTeamID       *ID          `json:"winnerTeamId"`
+	Stages             []StageInput `json:"stages"`
+	Gallery            []string     `json:"gallery"`
 }
 
 type FeedbackInput struct {

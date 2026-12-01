@@ -14,6 +14,7 @@ if [ ! -f .env ]; then
   POSTGRES_PASSWORD="$(openssl rand -hex 24)"
   JWT_SECRET="$(openssl rand -hex 48)"
   ADMIN_PASSWORD="$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-16)"
+  METRICS_TOKEN="$(openssl rand -hex 24)"
   cat > .env <<ENV
 APP_ENV=production
 POSTGRES_DB=phygital
@@ -31,6 +32,7 @@ ADMIN_EMAIL=${ADMIN_EMAIL:-admin@phygitalcore.ru}
 ADMIN_PASSWORD=${ADMIN_PASSWORD}
 APP_TIMEZONE=Europe/Moscow
 MAX_UPLOAD_MB=10
+METRICS_TOKEN=${METRICS_TOKEN}
 ENV
   chmod 600 .env
 else

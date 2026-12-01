@@ -18,6 +18,7 @@ import (
 
 	"github.com/phygitalcore/backend/internal/config"
 	"github.com/phygitalcore/backend/internal/mail"
+	"github.com/phygitalcore/backend/internal/metrics"
 	"github.com/phygitalcore/backend/internal/model"
 	"github.com/phygitalcore/backend/internal/security"
 	"github.com/phygitalcore/backend/internal/store"
@@ -30,10 +31,21 @@ type Server struct {
 	mail    *mail.Brevo
 	log     *slog.Logger
 	limiter *limiter
+	metrics *metrics.Registry
 }
 
 func New(cfg *config.Config, st *store.Store, tokens *security.Tokens, m *mail.Brevo, log *slog.Logger) *Server {
-	return &Server{cfg: cfg, store: st, tokens: tokens, mail: m, log: log, limiter: newLimiter()}
+	s := &Server{cfg: cfg, store: st, tokens: tokens, mail: m, log: log, limiter: newLimiter(), metrics: metrics.New(cfg.MetricsToken)}
+	s.metrics.SetPoolStats(func() metrics.PoolStats {
+		stats := st.DB.Stat()
+		return metrics.PoolStats{
+			Max:      stats.MaxConns(),
+			Total:    stats.TotalConns(),
+			Idle:     stats.IdleConns(),
+			Acquired: stats.AcquiredConns(),
+		}
+	})
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -43,6 +55,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("GET /uploads/", s.serveUpload)
+	mux.Handle("GET /metrics", s.metrics.Handler())
 
 	// public
 	mux.HandleFunc("GET "+v1+"/disciplines", s.handleDisciplines)
@@ -139,7 +152,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+v1+"/admin/logs", s.requireAdmin(s.handleLogs))
 	mux.HandleFunc("GET "+v1+"/admin-logs", s.requireAdmin(s.handleLogs))
 
-	return s.middleware(mux)
+	return s.middleware(s.metrics.Middleware(mux))
 }
 
 func (s *Server) middleware(next http.Handler) http.Handler {

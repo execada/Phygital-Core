@@ -42,8 +42,8 @@ func TestValidateTournament(t *testing.T) {
 	now := time.Now()
 	in := model.TournamentInput{
 		Name: "Test", Discipline: "Киберспорт", City: "Москва", ShortDescription: "desc",
-		StartAt: model.FlexTime{Time: now.Add(48 * time.Hour)},
-		EndAt:   model.FlexTime{Time: now.Add(72 * time.Hour)},
+		StartAt:  model.FlexTime{Time: now.Add(48 * time.Hour)},
+		EndAt:    model.FlexTime{Time: now.Add(72 * time.Hour)},
 		TeamSize: 5, MaxTeams: 8,
 	}
 	if f := s.validateTournament(&in); len(f) > 0 {

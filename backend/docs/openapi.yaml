@@ -25,6 +25,21 @@ tags:
 security:
   - bearerAuth: []
 paths:
+  /metrics:
+    get:
+      tags: [service]
+      summary: Метрики Prometheus (text 0.0.4)
+      description: |
+        Доступ — с loopback-адреса либо по токену `METRICS_TOKEN`
+        (`Authorization: Bearer ...` или `X-Metrics-Token`). Иначе 404.
+      security: []
+      responses:
+        "200":
+          description: Экспозиция метрик
+          content:
+            text/plain: {schema: {type: string}}
+        "404":
+          description: Метрики закрыты
   /healthz:
     get:
       tags: [service]

@@ -26,6 +26,7 @@ type Config struct {
 	Location       *time.Location
 	Disciplines    []string
 	MaxUploadMB    int64
+	MetricsToken   string
 }
 
 func Load() (*Config, error) {
@@ -45,6 +46,7 @@ func Load() (*Config, error) {
 		AdminEmail:     strings.ToLower(strings.TrimSpace(get("ADMIN_EMAIL", ""))),
 		AdminPassword:  get("ADMIN_PASSWORD", ""),
 		MaxUploadMB:    int64(getInt("MAX_UPLOAD_MB", 10)),
+		MetricsToken:   get("METRICS_TOKEN", ""),
 		Disciplines:    split(get("DISCIPLINES", "Фиджитал-спорт,Киберспорт,Фиджитал-баскетбол,Фиджитал-футбол,Гонки,VR")),
 	}
 	loc, err := time.LoadLocation(get("APP_TIMEZONE", "Europe/Moscow"))

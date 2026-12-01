@@ -12,26 +12,42 @@ import (
 // ID is a bigint identifier serialized as a JSON string (the frontend uses string ids).
 type ID int64
 
-func (i ID) Int64() int64 { return int64(i) }
-func (i ID) String() string { return strconv.FormatInt(int64(i), 10) }
+func (i ID) Int64() int64                 { return int64(i) }
+func (i ID) String() string               { return strconv.FormatInt(int64(i), 10) }
 func (i ID) MarshalJSON() ([]byte, error) { return []byte(`"` + i.String() + `"`), nil }
 func (i *ID) UnmarshalJSON(b []byte) error {
 	s := strings.Trim(string(b), `"`)
-	if s == "" || s == "null" { *i = 0; return nil }
+	if s == "" || s == "null" {
+		*i = 0
+		return nil
+	}
 	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil { return fmt.Errorf("invalid id: %w", err) }
+	if err != nil {
+		return fmt.Errorf("invalid id: %w", err)
+	}
 	*i = ID(n)
 	return nil
 }
 func (i *ID) Scan(v any) error {
 	switch x := v.(type) {
-	case nil: *i = 0
-	case int64: *i = ID(x)
-	case int32: *i = ID(x)
+	case nil:
+		*i = 0
+	case int64:
+		*i = ID(x)
+	case int32:
+		*i = ID(x)
 	case string:
-		n, err := strconv.ParseInt(x, 10, 64); if err != nil { return err }; *i = ID(n)
+		n, err := strconv.ParseInt(x, 10, 64)
+		if err != nil {
+			return err
+		}
+		*i = ID(n)
 	case []byte:
-		n, err := strconv.ParseInt(string(x), 10, 64); if err != nil { return err }; *i = ID(n)
+		n, err := strconv.ParseInt(string(x), 10, 64)
+		if err != nil {
+			return err
+		}
+		*i = ID(n)
 	default:
 		return fmt.Errorf("cannot scan %T into ID", v)
 	}
@@ -40,12 +56,14 @@ func (i *ID) Scan(v any) error {
 func (i ID) Value() (driver.Value, error) { return int64(i), nil }
 
 type Role string
+
 const (
 	RoleUser  Role = "USER"
 	RoleAdmin Role = "ADMIN"
 )
 
 type UserStatus string
+
 const (
 	UserActive  UserStatus = "ACTIVE"
 	UserBlocked UserStatus = "BLOCKED"
@@ -107,6 +125,7 @@ type Team struct {
 }
 
 type InvitationStatus string
+
 const (
 	InvitationPending   InvitationStatus = "pending"
 	InvitationAccepted  InvitationStatus = "accepted"
@@ -141,32 +160,32 @@ type Notification struct {
 }
 
 type Tournament struct {
-	ID                ID        `json:"id"`
-	PublicNumber      string    `json:"publicNumber"`
-	Name              string    `json:"name"`
-	Discipline        string    `json:"discipline"`
-	Format            string    `json:"format"`
-	City              string    `json:"city"`
-	Venue             string    `json:"venue"`
-	ShortDescription  string    `json:"shortDescription"`
-	Description       string    `json:"description"`
-	StartAt           time.Time `json:"startAt"`
-	EndAt             time.Time `json:"endAt"`
+	ID                 ID         `json:"id"`
+	PublicNumber       string     `json:"publicNumber"`
+	Name               string     `json:"name"`
+	Discipline         string     `json:"discipline"`
+	Format             string     `json:"format"`
+	City               string     `json:"city"`
+	Venue              string     `json:"venue"`
+	ShortDescription   string     `json:"shortDescription"`
+	Description        string     `json:"description"`
+	StartAt            time.Time  `json:"startAt"`
+	EndAt              time.Time  `json:"endAt"`
 	RegistrationEndsAt *time.Time `json:"registrationEndsAt,omitempty"`
-	ImageURL          string    `json:"imageUrl"`
-	Rules             []string  `json:"rules"`
-	TeamSize          int       `json:"teamSize"`
-	MaxTeams          int       `json:"maxTeams"`
-	OrganizerName     string    `json:"organizerName"`
-	OrganizerURL      string    `json:"organizerUrl"`
-	Prize             string    `json:"prize"`
-	History           string    `json:"history"`
-	WinnerTeamID      *ID       `json:"winnerTeamId,omitempty"`
-	Stages            []Stage   `json:"stages"`
-	Gallery           []string  `json:"gallery"`
-	Status            string    `json:"status"`
-	CreatedAt         time.Time `json:"createdAt"`
-	UpdatedAt         time.Time `json:"updatedAt"`
+	ImageURL           string     `json:"imageUrl"`
+	Rules              []string   `json:"rules"`
+	TeamSize           int        `json:"teamSize"`
+	MaxTeams           int        `json:"maxTeams"`
+	OrganizerName      string     `json:"organizerName"`
+	OrganizerURL       string     `json:"organizerUrl"`
+	Prize              string     `json:"prize"`
+	History            string     `json:"history"`
+	WinnerTeamID       *ID        `json:"winnerTeamId,omitempty"`
+	Stages             []Stage    `json:"stages"`
+	Gallery            []string   `json:"gallery"`
+	Status             string     `json:"status"`
+	CreatedAt          time.Time  `json:"createdAt"`
+	UpdatedAt          time.Time  `json:"updatedAt"`
 }
 
 type Stage struct {
@@ -178,6 +197,7 @@ type Stage struct {
 }
 
 type ApplicationStatus string
+
 const (
 	ApplicationNew      ApplicationStatus = "NEW"
 	ApplicationApproved ApplicationStatus = "APPROVED"
@@ -200,6 +220,7 @@ type Application struct {
 }
 
 type FeedbackStatus string
+
 const (
 	FeedbackNew        FeedbackStatus = "new"
 	FeedbackInProgress FeedbackStatus = "in_progress"
@@ -251,7 +272,9 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-func Err(status int, code, msg string) *Error { return &Error{Status: status, Code: code, Message: msg} }
+func Err(status int, code, msg string) *Error {
+	return &Error{Status: status, Code: code, Message: msg}
+}
 
 func Validation(fields map[string]string) *Error {
 	return &Error{Status: 422, Code: "VALIDATION_ERROR", Message: "Проверьте правильность заполнения полей", Fields: fields}
