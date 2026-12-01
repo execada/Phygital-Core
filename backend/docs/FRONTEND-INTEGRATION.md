@@ -5,27 +5,41 @@
 `https://api.80.71.226.126.nip.io/api/v1`. Часть данных по-прежнему идёт через локальный
 `src/shared/api/localDataSource.ts` (IndexedDB/localStorage) — ниже, что осталось перевести на HTTP.
 
-## Что нужно изменить (минимальный объём)
+## Что сделано и что осталось
 
-1. **Новый источник данных** `src/shared/api/httpDataSource.ts`, реализующий существующий интерфейс `DataSource`.
-2. **Конфиг**: сделано — `frontend/src/shared/config/api.ts`, `NEXT_PUBLIC_API_URL` (`.env.example`), дефолт `https://api.80.71.226.126.nip.io/api/v1`.
-3. **Токен**: `localStorage["jwt_token"]` (уже используется в старом `apiClient.ts`).
-4. **Форма входа**: ошибки `EMAIL_NOT_VERIFIED` → показать ввод кода; добавить шаг «код из письма» после регистрации.
-5. **Восстановление пароля**: экран «забыли пароль» → e-mail → код → новый пароль (новый UI-сценарий).
-6. **Списки**: API отдаёт `{items, meta}` — адаптер разворачивает в массив для текущих компонентов.
-7. **Загрузка изображений**: турниры и аватар теперь через `POST /uploads` и `POST /me/avatar` (multipart), а не data-URL в localStorage.
+Сделано:
+
+1. **Загрузка данных** — `PlatformProvider` тянет списки с API (`/teams`, `/tournaments`,
+   `/invitations`, `/notifications`, `/tournament-applications`, а для админа ещё `/admin/users`,
+   `/admin/feedback`, `/admin/logs`) и раскладывает ответы через
+   `src/entities/platform/api/adapters.ts` (конверт `{items, meta}` → массив, DTO → типы фронта).
+2. **Конфиг** — `src/shared/config/api.ts`, `NEXT_PUBLIC_API_URL`, дефолт
+   `https://api.80.71.226.126.nip.io/api/v1`.
+3. **Токен** — `localStorage["jwt_token"]`, выход теперь вызывает `POST /auth/logout`.
+4. **Действия** — команды (`POST /teams`, `/admin/teams`, `/teams/{id}/leave`, `/teams/{id}/captain`),
+   приглашения (`POST /invitations`, `DELETE /invitations/{id}`), заявки, турниры, админ-пользователи.
+
+Осталось:
+
+1. **Подтверждение e-mail кодом** — методы `authService.verifyEmail/resendCode` готовы, нужен шаг в UI
+   после регистрации и при `EMAIL_NOT_VERIFIED` на входе.
+2. **Восстановление пароля** — `authService.forgotPassword/resetPassword` готовы, нужен экран
+   «забыли пароль» (e-mail → код → новый пароль).
+3. **Загрузка изображений** — турниры и аватар через `POST /uploads` и `POST /me/avatar` (multipart).
+4. **Турнирная форма** — бэкенд требует `endAt`, `teamSize`, `maxTeams`; сейчас подставляются значения
+   по умолчанию (`+1 день`, 5 игроков, 16 команд) — поля стоит вынести в форму.
 
 ## Соответствие операций
 
 | `PlatformActions` | HTTP |
 |---|---|
-| `createUser` | `POST /auth/register` + `POST /auth/verify-email` |
-| `updateUser` | `PATCH /auth/me` |
+| `createUser` | `POST /admin/users` |
+| `updateUser` | `PATCH /admin/users/{id}` |
 | `resetPassword` | `POST /admin/users/{id}/reset-password` |
 | `deleteUser` | `DELETE /admin/users/{id}` |
 | `createTeam` | `POST /teams` (USER) или `POST /admin/teams` (ADMIN) |
 | `createCaptainTeam` | `POST /teams` |
-| `sendInvitation` | `POST /invitations` |
+| `sendInvitation` | `POST /invitations` (уведомление создаёт сервер) |
 | `respondInvitation` | `POST /invitations/{id}/accept|decline` |
 | `cancelInvitation` | `DELETE /invitations/{id}` |
 | `markNotificationsRead` | `POST /notifications/read-all` |

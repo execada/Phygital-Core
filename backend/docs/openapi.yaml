@@ -821,7 +821,7 @@ paths:
                 type: object
                 properties:
                   user: {$ref: "#/components/schemas/User"}
-                  generatedPassword: {type: string}
+                  generatedPassword: {type: boolean, description: Пароль сгенерирован и отправлен на почту}
         "422": {$ref: "#/components/responses/ValidationError"}
   /api/v1/admin/users/{id}:
     parameters: [{$ref: "#/components/parameters/Id"}]
