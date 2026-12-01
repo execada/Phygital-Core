@@ -213,8 +213,12 @@ func TestStatsChartLength(t *testing.T) {
 	ctx := context.Background()
 	newUser(t, s, "stat1@example.com")
 	newUser(t, s, "stat2@example.com")
-	now := time.Now()
-	to := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local).AddDate(0, 0, 1)
+	loc, err := time.LoadLocation("Europe/Moscow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().In(loc)
+	to := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
 	from := to.AddDate(0, 0, -7)
 	st, err := s.Stats(ctx, from, to, "Europe/Moscow")
 	if err != nil {
