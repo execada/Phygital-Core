@@ -49,7 +49,15 @@ export default defineConfig(async () => {
   plugins.push(...(cloudflare({ viteEnvironment:{name:"rsc",childEnvironments:["ssr"]}, inspectorPort:false, config:{ main:"vinext/server/fetch-handler", compatibility_flags:["nodejs_compat"], d1_databases:hostingConfig.d1?[{binding:hostingConfig.d1,database_name:"site-creator-d1",database_id:PLACEHOLDER_DATABASE_ID}]:[], r2_buckets:hostingConfig.r2?[{binding:hostingConfig.r2,bucket_name:"site-creator-r2"}]:[] } }) as Plugin[]));
   return {
     optimizeDeps: { exclude: ["next", "next/link", "next/navigation", "lucide-react"] },
-    server:{...(managedLinux?{host:"0.0.0.0",allowedHosts:["terminal.local"]}:{}),...(isSeatbelt?{watch:{useFsEvents:false,usePolling:true}}:{})},
+    server:{
+      host: "0.0.0.0",
+      allowedHosts: [".ngrok-free.app", ".ngrok-free.dev", ".ngrok.io", "localhost", "127.0.0.1"],
+      proxy: {
+        "/api/v1": { target: "https://api.80.71.226.126.nip.io", changeOrigin: true, secure: true },
+        "/uploads": { target: "https://api.80.71.226.126.nip.io", changeOrigin: true, secure: true },
+      },
+      ...(isSeatbelt?{watch:{useFsEvents:false,usePolling:true}}:{}),
+    },
     plugins,
   };
 });
