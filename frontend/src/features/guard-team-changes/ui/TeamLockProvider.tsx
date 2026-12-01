@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { PlatformActionsProvider, usePlatformStore } from "@/entities/platform";
 import { partnerTournamentService, usePartnerTournaments } from "@/entities/tournament";
 import { useAuth } from "@/entities/user";
@@ -18,31 +25,31 @@ export function TeamLockProvider({ children }: { children: ReactNode }) {
     teamLockLedger.getSnapshot,
     teamLockLedger.getServerSnapshot,
   );
-  const pending = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [, refresh] = useState(0);
-  const latest = useRef({ store, partners, ledger, user });
-  latest.current = { store, partners, ledger, user };
   useEffect(() => {
     const timer = setInterval(() => refresh((value) => value + 1), 30000);
     return () => clearInterval(timer);
   }, []);
-  const reason = (teamId: string) => {
-    if (pending.current.has(teamId))
-      return "Действие с командой выполняется. Дождитесь завершения перед изменением состава или отправкой заявки.";
-    const current = latest.current;
-    let local = current.partners;
-    try {
-      local = { ...partnerTournamentService.getState(), error: null };
-    } catch {
-      /* Server locks still apply. */
-    }
-    return getTeamLockReason(
-      teamId,
-      [...current.store.state.tournamentApplications, ...local.applications],
-      [...current.store.state.tournaments, ...local.tournaments],
-      teamLockLedger.getSnapshot().locks,
-    );
-  };
+  const reason = useCallback(
+    (teamId: string) => {
+      if (pending.has(teamId))
+        return "Действие с командой выполняется. Дождитесь завершения перед изменением состава или отправкой заявки.";
+      let local = partners;
+      try {
+        local = { ...partnerTournamentService.getState(), error: null };
+      } catch {
+        /* Server locks still apply. */
+      }
+      return getTeamLockReason(
+        teamId,
+        [...store.state.tournamentApplications, ...local.applications],
+        [...store.state.tournaments, ...local.tournaments],
+        teamLockLedger.getSnapshot().locks,
+      );
+    },
+    [pending, partners, store],
+  );
   const actions = useMemo(
     () =>
       decorateTeamActions(
@@ -51,18 +58,20 @@ export function TeamLockProvider({ children }: { children: ReactNode }) {
         (lock) => teamLockLedger.save(lock),
         (teamId, tournamentId) => teamLockLedger.release(teamId, tournamentId),
         (teamId, active) => {
-          if (active) pending.current.add(teamId);
-          else pending.current.delete(teamId);
-          refresh((value) => value + 1);
+          setPending((previous) => {
+            const next = new Set(previous);
+            if (active) next.add(teamId);
+            else next.delete(teamId);
+            return next;
+          });
         },
         async (teamId, tournamentId, info) => {
-          const current = latest.current;
-          const team = current.store.state.teams.find((item) => item.id === teamId);
+          const team = store.state.teams.find((item) => item.id === teamId);
           if (!team) throw new Error("Команда не найдена");
-          await partnerTournamentService.submitApplication(tournamentId, team, info, current.user);
+          await partnerTournamentService.submitApplication(tournamentId, team, info, user);
         },
       ),
-    [store],
+    [store, reason, user],
   );
   return (
     <TeamLockContext.Provider value={reason}>

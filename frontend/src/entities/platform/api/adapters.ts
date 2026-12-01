@@ -9,8 +9,7 @@ import { type AdminLog } from "@/entities/admin-log/@x/platform";
 
 type Dict = Record<string, unknown>;
 
-const rec = (value: unknown): Dict =>
-  value && typeof value === "object" ? (value as Dict) : {};
+const rec = (value: unknown): Dict => (value && typeof value === "object" ? (value as Dict) : {});
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
@@ -23,8 +22,7 @@ const positive = (value: unknown): number | undefined => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 };
 
-const fullName = (first: unknown, last: unknown): string =>
-  `${text(first)} ${text(last)}`.trim();
+const fullName = (first: unknown, last: unknown): string => `${text(first)} ${text(last)}`.trim();
 
 /** Ответы бэкенда отдают списки в конверте `{items, meta}`. */
 export function unwrapItems(data: unknown): unknown[] {
@@ -157,7 +155,6 @@ export function toAdminLog(dto: unknown): AdminLog {
     action: text(value.action),
     entityType: text(value.entityType),
     entityId: text(value.entityId),
-    details:
-      details == null ? "" : typeof details === "string" ? details : JSON.stringify(details),
+    details: details == null ? "" : typeof details === "string" ? details : JSON.stringify(details),
   };
 }

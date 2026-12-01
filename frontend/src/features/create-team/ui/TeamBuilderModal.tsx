@@ -3,7 +3,6 @@
 import { Button } from "@/shared/ui/Button";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Plus, RefreshCw, Search, UserRound, X } from "lucide-react";
-import { platformService } from "@/entities/platform";
 import { Modal } from "@/shared/ui/Modal";
 import { SecondaryButton } from "@/shared/ui/Button";
 import { usePlatformStore } from "@/entities/platform";

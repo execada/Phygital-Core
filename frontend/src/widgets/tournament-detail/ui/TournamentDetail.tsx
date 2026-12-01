@@ -98,9 +98,9 @@ export function TournamentDetail({
   const status = tournamentStatus(tournament);
   const registrations = [
     ...new Set(
-        applications
-            .filter((item) => item.tournamentId === tournament.id && item.status === "APPROVED")
-            .map((item) => item.teamId),
+      applications
+        .filter((item) => item.tournamentId === tournament.id && item.status === "APPROVED")
+        .map((item) => item.teamId),
     ),
   ];
   const winner = teams.find((team) => team.id === content.winnerTeamId);

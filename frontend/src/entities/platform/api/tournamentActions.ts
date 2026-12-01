@@ -3,7 +3,6 @@ import { toApplication, toTournament } from "./adapters";
 import { type PlatformActions } from "../model/types";
 import { type ActionContext } from "./actionContext";
 
-
 const DEFAULT_DISCIPLINE = "Фиджитал-спорт";
 const DEFAULT_TEAM_SIZE = 5;
 const DEFAULT_MAX_TEAMS = 16;

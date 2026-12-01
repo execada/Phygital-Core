@@ -1,4 +1,3 @@
-import { type AdminLog } from "@/entities/admin-log/@x/feedback";
 import { type User } from "@/entities/user/@x/feedback";
 import { FEEDBACK_TOPICS, type Feedback, type FeedbackDraft, type FeedbackStatus } from "./model";
 
@@ -85,7 +84,7 @@ export const feedbackService = {
     status: FeedbackStatus,
     actor: User | null,
   ): Promise<void> {
-    const admin = requireAdmin(actor);
+    requireAdmin(actor);
     if (!["new", "in_progress", "closed"].includes(status)) throw new Error("Некорректный статус");
 
     // 1. Обновляем статус в базе

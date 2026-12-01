@@ -13,7 +13,11 @@ import { type AuthUser } from "@/entities/user";
 type Mode = "login" | "register" | "verify" | "forgot" | "reset";
 
 const COPY: Record<Mode, { title: string; subtitle: string; submit: string }> = {
-  login: { title: "Вход в Phygital Core", subtitle: "Продолжите путь своей команды.", submit: "Войти" },
+  login: {
+    title: "Вход в Phygital Core",
+    subtitle: "Продолжите путь своей команды.",
+    submit: "Войти",
+  },
   register: {
     title: "Создать аккаунт",
     subtitle: "Присоединяйтесь к фиджитал-сообществу.",
@@ -82,7 +86,9 @@ export function AuthModal({
     event.preventDefault();
     if (busy) return;
     const data = new FormData(event.currentTarget);
-    const formEmail = String(data.get("email") ?? email).trim().toLowerCase();
+    const formEmail = String(data.get("email") ?? email)
+      .trim()
+      .toLowerCase();
     const password = String(data.get("password") ?? "");
     const confirmation = String(data.get("confirmation") ?? "");
     const code = String(data.get("code") ?? "").trim();

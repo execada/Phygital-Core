@@ -23,10 +23,10 @@ const PlatformContext = createContext<PlatformActions | null>(null);
 const PlatformLoadingContext = createContext(true);
 
 export function PlatformProvider({
-                                   children,
-                                   actor: signedInUser,
-                                   accountService,
-                                 }: {
+  children,
+  actor: signedInUser,
+  accountService,
+}: {
   children: ReactNode;
   actor: User | null;
   accountService: typeof authService;
@@ -91,10 +91,10 @@ export function PlatformProvider({
           });
           setStorageError("");
         }
-      } catch (err) {
+      } catch {
         if (active) {
           setStorageError(
-              "Не удалось загрузить локальные данные. Проверьте доступ к хранилищу и перезагрузите страницу.",
+            "Не удалось загрузить локальные данные. Проверьте доступ к хранилищу и перезагрузите страницу.",
           );
         }
       } finally {
@@ -120,51 +120,57 @@ export function PlatformProvider({
       const detail = (event as CustomEvent<User>).detail;
       if (!detail?.id) return;
       void platformService
-          .updateState((previous) => {
-            const exists = previous.users.some((item) => item.id === detail.id);
-            const users = exists
-                ? previous.users.map((item) => (item.id === detail.id ? { ...item, ...detail } : item))
-                : [...previous.users, { ...detail, createdAt: new Date().toISOString() }];
-            return { ...previous, users };
-          }, initialState)
-          .then(setState)
-          .catch(() => setStorageError("Не удалось сохранить данные пользователя"));
+        .updateState((previous) => {
+          const exists = previous.users.some((item) => item.id === detail.id);
+          const users = exists
+            ? previous.users.map((item) => (item.id === detail.id ? { ...item, ...detail } : item))
+            : [...previous.users, { ...detail, createdAt: new Date().toISOString() }];
+          return { ...previous, users };
+        }, initialState)
+        .then(setState)
+        .catch(() => setStorageError("Не удалось сохранить данные пользователя"));
     };
     window.addEventListener("phygital:user-sync", sync);
     return () => window.removeEventListener("phygital:user-sync", sync);
   }, []);
 
   const actions = useMemo(
-      () =>
-          createPlatformActions(
-              state,
-              signedInUser,
-              accountService,
-              async (change) => {
-                const next = await platformService.updateState(change, initialState);
-                setState(next);
-              },
-              setStorageError,
-          ),
-      [state, signedInUser, accountService],
+    () =>
+      createPlatformActions(
+        state,
+        signedInUser,
+        accountService,
+        async (change) => {
+          const next = await platformService.updateState(change, initialState);
+          setState(next);
+        },
+        setStorageError,
+      ),
+    [state, signedInUser, accountService],
   );
 
   return (
-      <PlatformLoadingContext.Provider value={loading}>
+    <PlatformLoadingContext.Provider value={loading}>
       <PlatformContext.Provider value={actions}>
         {storageError && (
-            <p className="storage-error" role="alert">
-              {storageError}
-            </p>
+          <p className="storage-error" role="alert">
+            {storageError}
+          </p>
         )}
         {children}
       </PlatformContext.Provider>
-      </PlatformLoadingContext.Provider>
+    </PlatformLoadingContext.Provider>
   );
 }
 
 // App-level features may decorate actions without changing their API implementation.
-export function PlatformActionsProvider({ value, children }: { value: PlatformActions; children: ReactNode }) {
+export function PlatformActionsProvider({
+  value,
+  children,
+}: {
+  value: PlatformActions;
+  children: ReactNode;
+}) {
   return <PlatformContext.Provider value={value}>{children}</PlatformContext.Provider>;
 }
 

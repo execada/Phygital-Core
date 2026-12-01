@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from "lucide-react";
 import {
   getTournamentPageDefaults,
@@ -44,8 +44,8 @@ export function TournamentPageEditor({
   savePage?: (content: TournamentPageContent) => Promise<void>;
 }) {
   const { user } = useAuth();
-  const initial = useRef(content ?? getTournamentPageDefaults(tournament));
-  const [draft, setDraft] = useState<TournamentPageContent>(() => structuredClone(initial.current));
+  const [initial] = useState(() => content ?? getTournamentPageDefaults(tournament));
+  const [draft, setDraft] = useState<TournamentPageContent>(() => structuredClone(initial));
   const [reading, setReading] = useState(false),
     [fileError, setFileError] = useState("");
   const [confirmation, setConfirmation] = useState<{
@@ -53,14 +53,14 @@ export function TournamentPageEditor({
     text: string;
     action: () => void;
   } | null>(null);
-  const uploadLock = useRef(false);
+  const [uploading, setUploading] = useState(false);
   const { busy, error, run } = useAction();
   const locked = Boolean(busy) || reading;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial.current);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const update = <K extends keyof TournamentPageContent>(key: K, value: TournamentPageContent[K]) =>
     setDraft((previous) => ({ ...previous, [key]: value }));
   const askClose = () => {
-    if (locked || uploadLock.current) return;
+    if (locked || uploading) return;
     if (!dirty) return close();
     setConfirmation({
       title: "Закрыть редактор?",
@@ -73,8 +73,8 @@ export function TournamentPageEditor({
   const upload = async (event: ChangeEvent<HTMLInputElement>, target: "visual" | "gallery") => {
     const files = [...(event.target.files ?? [])];
     event.target.value = "";
-    if (!files.length || uploadLock.current || busy) return;
-    uploadLock.current = true;
+    if (!files.length || uploading || busy) return;
+    setUploading(true);
     setReading(true);
     setFileError("");
     try {
@@ -90,13 +90,13 @@ export function TournamentPageEditor({
           : "Не удалось загрузить изображение. Повторите выбор файла.",
       );
     } finally {
-      uploadLock.current = false;
+      setUploading(false);
       setReading(false);
     }
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (uploadLock.current || locked) return;
+    if (uploading || locked) return;
     setFileError("");
     void run(
       "page-save",
