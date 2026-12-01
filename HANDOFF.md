@@ -1,12 +1,24 @@
-# HANDOFF — PHYGITAL CORE backend
+# HANDOFF — PHYGITAL CORE
 
-Краткий контекст для новой сессии. Полная документация: `README.md`, `docs/API.md`.
+Краткий контекст для новой сессии. Полная документация: `backend/README.md`, `backend/docs/API.md`.
+
+## Структура репозитория
+
+```
+Phygital-Core/           # git: execada/Phygital-Core
+├── backend/             # Go 1.24 + PostgreSQL 16 + Docker + Caddy, REST /api/v1
+├── frontend/            # Next.js; отдельный репозиторий shablnskliy/Phygital-Core-Frontend, исключён из git бэкенда
+├── .github/workflows/   # CI/CD; все шаги запускаются с working-directory: backend
+└── HANDOFF.md
+```
+
+Git-команды бэкенда — из корня репозитория (`git status`, `git commit`), сборка и тесты — из `backend/`.
 
 ## Что это
 
 Свежий бэкенд PHYGITAL CORE: Go 1.24 + PostgreSQL 16 + Docker + Caddy, REST `/api/v1`, JWT, роли `USER`/`ADMIN`, e-mail коды через Brevo.
 
-- Локально: `/Users/execada/excda/Phygital-Core` (корень репозитория, НЕ папка `backend/`).
+- Локально: `/Users/execada/excda/Phygital-Core` (монорепо: бэкенд в `backend/`, фронтенд в `frontend/`).
 - GitHub: `execada/Phygital-Core` (main).
 - Прод: `https://api.80.71.226.126.nip.io` (health: `/healthz`).
 - Сервер: `root@80.71.226.126`, приложение в `/opt/phygital`, Caddy + Docker Compose, PostgreSQL в контейнере.
@@ -42,13 +54,18 @@
 - Подтвердить домен в Brevo и перейти на `no-reply@phygitalcore.ru`.
 - Миграция данных из старой MySQL (ждём дамп).
 - Партнёрские турниры (этап 2).
+- Переключение фронтенда с `https://phygitalcore.ru/api/v1` на новый API (план — `backend/docs/FRONTEND-INTEGRATION.md`).
 - Опционально: OpenAPI-спека, метрики Prometheus.
 
 ## Проверки
 
 ```bash
+cd backend
 go vet ./...
 go test ./... -count=1        # интеграционные требуют TEST_DATABASE_URL
+```
+
+```bash
 curl https://api.80.71.226.126.nip.io/healthz
 ```
 

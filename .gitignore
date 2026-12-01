@@ -3,3 +3,6 @@ phygital-api
 dist/
 *.log
 .DS_Store
+
+# отдельный репозиторий, не коммитим в монорепо
+frontend/
