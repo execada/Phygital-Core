@@ -1,0 +1,5 @@
+.env
+phygital-api
+dist/
+*.log
+.DS_Store

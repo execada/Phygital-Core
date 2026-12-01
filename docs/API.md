@@ -1,0 +1,163 @@
+# API PHYGITAL CORE v1
+
+Базовый URL: `https://<host>/api/v1`
+Авторизация: `Authorization: Bearer <JWT>`
+Формат: JSON, camelCase. Списки: `{"items": [...], "meta": {"total", "page", "limit"}}`.
+Ошибки: `{"message": "...", "code": "...", "fields": {"field": "..."}}`.
+
+## Аутентификация
+
+| Метод | Путь | Доступ | Тело / параметры |
+|---|---|---|---|
+| POST | `/auth/register` | — | `firstName, lastName, email, password` |
+| POST | `/auth/login` | — | `email, password` → `{token, expiresAt, user}` |
+| POST | `/auth/verify-email` | — | `email, code` → `{token, expiresAt, user}` |
+| POST | `/auth/resend-code` | — | `email, purpose: verify_email\|reset_password` |
+| POST | `/auth/forgot-password` | — | `email` |
+| POST | `/auth/reset-password` | — | `email, code, newPassword` |
+| GET | `/auth/me` | JWT | — |
+| PATCH | `/auth/me` | JWT | `firstName, lastName, phone, telegram, birthDate, bio, avatar` |
+| POST | `/auth/change-password` | JWT | `currentPassword, newPassword` → новый токен |
+| POST | `/auth/logout` | JWT | — (инвалидирует все сессии) |
+
+Коды живут 15 минут, максимум 5 попыток, повторная отправка не чаще раза в минуту.
+
+## Команды
+
+| Метод | Путь | Доступ |
+|---|---|---|
+| GET | `/teams?discipline&q&page&limit` | все |
+| GET | `/teams/{id}` | все |
+| POST | `/teams` | USER (не ADMIN), тело `{name, discipline}` |
+| PATCH | `/teams/{id}` | капитан или админ, `{name}` |
+| DELETE | `/teams/{id}` | админ |
+| POST | `/teams/{id}/members` | капитан или админ, `{userId}` |
+| DELETE | `/teams/{id}/members/{userId}` | капитан или админ |
+| POST | `/teams/{id}/captain` | капитан или админ, `{userId}` |
+| POST | `/teams/{id}/leave` | участник; капитан → команда удаляется |
+| GET | `/me/teams` | JWT |
+| GET | `/users/search?q=` | капитан или админ; только имя, аватар и занятые дисциплины |
+
+Инварианты: капитан — участник команды; один капитан; пользователь не может быть в двух командах одной дисциплины.
+
+## Приглашения и уведомления
+
+| Метод | Путь | Доступ |
+|---|---|---|
+| POST | `/invitations` | капитан, `{teamId, recipientId}` |
+| GET | `/invitations?box=incoming\|outgoing&status&page&limit` | JWT |
+| POST | `/invitations/{id}/accept` | получатель |
+| POST | `/invitations/{id}/decline` | получатель |
+| PUT | `/invitations/{id}/status` | получатель, `{status: accepted\|declined}` (совместимость) |
+| DELETE | `/invitations/{id}` | капитан команды (отмена) |
+| GET | `/notifications?unreadOnly=true&page&limit` | JWT |
+| GET | `/notifications/unread-count` | JWT |
+| POST | `/notifications/{id}/read` | JWT |
+| POST | `/notifications/read-all` | JWT |
+
+## Турниры
+
+| Метод | Путь | Доступ |
+|---|---|---|
+| GET | `/tournaments?discipline&city&status&q&page&limit` | все |
+| GET | `/tournaments/{id}` | все (с этапами и галереей) |
+| POST | `/tournaments` | админ |
+| PATCH/PUT | `/tournaments/{id}` | админ |
+| DELETE | `/tournaments/{id}` | админ |
+
+Тело турнира:
+
+```json
+{
+  "name": "Фиджитал Баскетбол",
+  "discipline": "Фиджитал-спорт",
+  "format": "5×5 · LAN + REAL",
+  "city": "Екатеринбург",
+  "venue": "Кампус КЦТ",
+  "shortDescription": "Реальные броски. Цифровые победы.",
+  "description": "Полное описание",
+  "startAt": "2027-10-25T09:00:00+05:00",
+  "endAt": "2027-10-27T19:00:00+05:00",
+  "registrationEndsAt": "2027-10-20T23:59:00+05:00",
+  "imageUrl": "/uploads/banner.webp",
+  "rules": ["Пункт 1"],
+  "teamSize": 5,
+  "maxTeams": 16,
+  "organizerName": "PHYGITAL CORE",
+  "organizerUrl": "https://phygitalcore.ru",
+  "prize": "Призовой фонд",
+  "history": "История турнира",
+  "winnerTeamId": null,
+  "stages": [
+    {"position": 1, "title": "Онлайн", "description": "", "startAt": null, "endAt": null}
+  ],
+  "gallery": ["/uploads/1.webp"]
+}
+```
+
+Обязательны: `name`, `discipline`, `city`, `shortDescription` (≤500), `startAt`, `endAt`, `teamSize`, `maxTeams`.
+`publicNumber` и `status` вычисляются сервером. Статусы: `UPCOMING`, `ONGOING`, `FINISHED`.
+
+## Заявки на турниры
+
+| Метод | Путь | Доступ |
+|---|---|---|
+| GET | `/tournament-applications?tournamentId&teamId&status&q&page&limit` | админ — все, капитан — только свои |
+| POST | `/tournament-applications` | капитан, `{teamId, tournamentId, additionalInfo}` |
+| PATCH | `/tournament-applications/{id}/status` | админ, `{status: APPROVED\|REJECTED}` |
+
+Проверки: капитан команды, турнир не начался, регистрация открыта, состав равен `teamSize`, нет дубля заявки, при одобрении — лимит `maxTeams`.
+
+## Обратная связь
+
+| Метод | Путь | Доступ |
+|---|---|---|
+| POST | `/feedback` | все, `{name, email, topic, message}` |
+| GET | `/admin/feedback?status&q&page&limit` | админ |
+| GET | `/admin/feedback/{id}` | админ |
+| PUT | `/admin/feedback/{id}/viewed` | админ |
+| PUT | `/admin/feedback/{id}/status` | админ, `{status: new\|in_progress\|closed}` |
+
+Темы: «Участие в турнире», «Регистрация команды», «Правила турнира», «Предложение сотрудничества», «Технические вопросы», «Другое».
+
+## Админка
+
+| Метод | Путь | Описание |
+|---|---|---|
+| GET | `/admin/users?q&role&page&limit` | список пользователей |
+| POST | `/admin/users` | создание (пустой пароль → генерируется и отправляется) |
+| PATCH | `/admin/users/{id}` | изменение, роль, статус |
+| POST | `/admin/users/{id}/reset-password` | сброс на стандартный пароль `12345678` |
+| DELETE | `/admin/users/{id}` | удаление (команды капитана удаляются) |
+| GET/POST | `/admin/teams` | список / создание `{name, discipline, memberIds, captainId}` |
+| GET/PATCH/DELETE | `/admin/teams/{id}` | управление |
+| GET | `/admin/invitations?status&page&limit` | все приглашения |
+| GET | `/admin/applications` | все заявки |
+| GET | `/admin/stats?period=today\|7d\|30d\|month\|year\|custom&from&to` | статистика |
+| GET | `/admin/logs?q&action&entityType&page&limit` | журнал |
+
+`/admin/stats` возвращает:
+
+```json
+{
+  "period": "30d",
+  "from": "2026-11-01T00:00:00+03:00",
+  "to": "2026-12-01T00:00:00+03:00",
+  "cards": {"newUsers":0,"teams":0,"tournaments":0,"applications":0,"approvedApplications":0,"invitations":0,"feedback":0,"adminActions":0},
+  "chart": [{"date":"2026-11-01","users":0,"teams":0,"invitations":0,"feedback":0,"activity":0}]
+}
+```
+
+## Загрузки
+
+| Метод | Путь | Доступ |
+|---|---|---|
+| POST | `/uploads` | JWT, multipart `file` → `{url, name}` |
+| POST | `/me/avatar` | JWT, multipart `file` → обновлённый пользователь |
+| GET | `/uploads/{name}` | все |
+
+Допустимо: JPEG, PNG, WebP, GIF; до 10 МБ.
+
+## Служебные
+
+`GET /healthz` — процесс жив; `GET /readyz` — БД доступна.
