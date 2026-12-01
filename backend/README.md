@@ -103,7 +103,7 @@ go run ./cmd/api
 
 ## API
 
-Полное описание: [docs/API.md](docs/API.md). Кратко:
+Полное описание: [docs/API.md](docs/API.md), машиночитаемая спецификация: [docs/openapi.yaml](docs/openapi.yaml). Кратко:
 
 - `POST /api/v1/auth/register|login|verify-email|resend-code|forgot-password|reset-password`
 - `GET|PATCH /api/v1/auth/me`, `POST /api/v1/auth/change-password|logout`

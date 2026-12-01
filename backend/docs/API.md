@@ -4,6 +4,7 @@
 Авторизация: `Authorization: Bearer <JWT>`
 Формат: JSON, camelCase. Списки: `{"items": [...], "meta": {"total", "page", "limit"}}`.
 Ошибки: `{"message": "...", "code": "...", "fields": {"field": "..."}}`.
+Машинночитаемая спецификация: [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1).
 
 ## Аутентификация
 

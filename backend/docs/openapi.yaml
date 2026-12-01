@@ -1,0 +1,1489 @@
+openapi: 3.1.0
+info:
+  title: PHYGITAL CORE API
+  version: 1.0.0
+  description: |
+    REST API платформы PHYGITAL CORE. Формат — JSON, camelCase. Списки отдаются конвертом
+    `{items, meta}`, идентификаторы — строками, ошибки — `{message, code, fields?}`.
+    Авторизация: `Authorization: Bearer <JWT>` (кроме публичных методов).
+servers:
+  - url: https://api.80.71.226.126.nip.io
+    description: Прод
+  - url: http://127.0.0.1:8086
+    description: Локально (docker compose)
+tags:
+  - name: service
+  - name: auth
+  - name: teams
+  - name: invitations
+  - name: notifications
+  - name: tournaments
+  - name: applications
+  - name: feedback
+  - name: uploads
+  - name: admin
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      tags: [service]
+      summary: Процесс жив
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string, example: ok}}}
+  /readyz:
+    get:
+      tags: [service]
+      summary: База данных доступна
+      security: []
+      responses:
+        "200":
+          description: ready
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string, example: ready}}}
+        "503":
+          description: db_unavailable
+  /uploads/{name}:
+    get:
+      tags: [uploads]
+      summary: Отдача загруженного файла
+      security: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Файл
+          content:
+            image/*: {schema: {type: string, format: binary}}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /api/v1/disciplines:
+    get:
+      tags: [teams]
+      summary: Список дисциплин
+      security: []
+      responses:
+        "200":
+          description: Дисциплины
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {type: string}}}}
+
+  /api/v1/auth/register:
+    post:
+      tags: [auth]
+      summary: Регистрация (отправляет код на почту)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RegisterInput"}
+      responses:
+        "201":
+          description: Пользователь создан, требуется подтверждение e-mail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: {$ref: "#/components/schemas/User"}
+                  requiresVerification: {type: boolean, example: true}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      summary: Вход по e-mail и паролю
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LoginInput"}
+      responses:
+        "200":
+          description: Токен и пользователь
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TokenResponse"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: E-mail не подтверждён или пользователь заблокирован
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+  /api/v1/auth/verify-email:
+    post:
+      tags: [auth]
+      summary: Подтверждение e-mail кодом
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CodeInput"}
+      responses:
+        "200":
+          description: Токен и пользователь
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TokenResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/auth/resend-code:
+    post:
+      tags: [auth]
+      summary: Повторная отправка кода
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, purpose]
+              properties:
+                email: {type: string, format: email}
+                purpose: {type: string, enum: [verify_email, reset_password]}
+      responses:
+        "200":
+          description: sent
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string, example: sent}}}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+  /api/v1/auth/forgot-password:
+    post:
+      tags: [auth]
+      summary: Запрос кода для сброса пароля
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [email], properties: {email: {type: string, format: email}}}
+      responses:
+        "200":
+          description: sent (всегда, чтобы не раскрывать наличие аккаунта)
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+  /api/v1/auth/reset-password:
+    post:
+      tags: [auth]
+      summary: Сброс пароля кодом
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, newPassword]
+              properties:
+                email: {type: string, format: email}
+                code: {type: string}
+                newPassword: {type: string, minLength: 8}
+      responses:
+        "200":
+          description: Пароль изменён
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/auth/me:
+    get:
+      tags: [auth]
+      summary: Текущий пользователь
+      responses:
+        "200":
+          description: Пользователь
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+    patch:
+      tags: [auth]
+      summary: Обновление профиля
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProfileInput"}
+      responses:
+        "200":
+          description: Обновлённый пользователь
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+    put:
+      tags: [auth]
+      summary: Обновление профиля (совместимость)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ProfileInput"}
+      responses:
+        "200":
+          description: Обновлённый пользователь
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+  /api/v1/auth/change-password:
+    post:
+      tags: [auth]
+      summary: Смена пароля (возвращает новый токен)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: {type: string}
+                newPassword: {type: string, minLength: 8}
+      responses:
+        "200":
+          description: Новый токен
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TokenResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: Выход (отзывает все сессии через token_version)
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {type: object, properties: {status: {type: string, example: ok}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+
+  /api/v1/teams:
+    get:
+      tags: [teams]
+      summary: Публичный список команд
+      security: []
+      parameters:
+        - {name: discipline, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список команд
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamList"}
+    post:
+      tags: [teams]
+      summary: Создание команды (USER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TeamInput"}
+      responses:
+        "201":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/teams/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [teams]
+      summary: Команда по id
+      security: []
+      responses:
+        "200":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [teams]
+      summary: Изменение команды (капитан или админ)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string}}}
+      responses:
+        "200":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+    put:
+      tags: [teams]
+      summary: Изменение команды (совместимость)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {name: {type: string}}}
+      responses:
+        "200":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+    delete:
+      tags: [teams]
+      summary: Удаление команды (админ)
+      responses:
+        "200":
+          description: Удалено
+          content:
+            application/json:
+              schema: {type: object, properties: {deleted: {type: boolean}}}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /api/v1/teams/{id}/members:
+    post:
+      tags: [teams]
+      summary: Добавление участника (капитан или админ)
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [userId], properties: {userId: {$ref: "#/components/schemas/Id"}}}
+      responses:
+        "200":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/teams/{id}/members/{userId}:
+    delete:
+      tags: [teams]
+      summary: Удаление участника (капитан или админ)
+      parameters:
+        - {$ref: "#/components/parameters/Id"}
+        - {name: userId, in: path, required: true, schema: {$ref: "#/components/schemas/Id"}}
+      responses:
+        "200":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+  /api/v1/teams/{id}/captain:
+    post:
+      tags: [teams]
+      summary: Назначение капитана (капитан или админ)
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [userId], properties: {userId: {$ref: "#/components/schemas/Id"}}}
+      responses:
+        "200":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+  /api/v1/teams/{id}/leave:
+    post:
+      tags: [teams]
+      summary: Выход из команды (капитан — команда удаляется)
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: ok
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/me/teams:
+    get:
+      tags: [teams]
+      summary: Мои команды
+      responses:
+        "200":
+          description: Команды пользователя
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Team"}}
+  /api/v1/users/search:
+    get:
+      tags: [teams]
+      summary: Поиск игроков для приглашения (капитан или админ)
+      parameters:
+        - {name: q, in: query, required: true, schema: {type: string, minLength: 2}}
+      responses:
+        "200":
+          description: Найденные игроки (без телефона и e-mail)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/UserSearchItem"}}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /api/v1/invitations:
+    get:
+      tags: [invitations]
+      summary: Мои приглашения
+      parameters:
+        - {name: box, in: query, schema: {type: string, enum: [incoming, outgoing]}}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/InvitationStatus"}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список приглашений
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InvitationList"}
+    post:
+      tags: [invitations]
+      summary: Приглашение игрока (капитан)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [teamId, recipientId]
+              properties:
+                teamId: {$ref: "#/components/schemas/Id"}
+                recipientId: {$ref: "#/components/schemas/Id"}
+      responses:
+        "201":
+          description: Приглашение
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Invitation"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/invitations/{id}/accept:
+    post:
+      tags: [invitations]
+      summary: Принять приглашение
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: Приглашение
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Invitation"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/invitations/{id}/decline:
+    post:
+      tags: [invitations]
+      summary: Отклонить приглашение
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: Приглашение
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Invitation"}
+  /api/v1/invitations/{id}/status:
+    put:
+      tags: [invitations]
+      summary: Ответ на приглашение (совместимость)
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [accepted, declined]}
+      responses:
+        "200":
+          description: Приглашение
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Invitation"}
+  /api/v1/invitations/{id}:
+    delete:
+      tags: [invitations]
+      summary: Отмена приглашения (капитан)
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: ok
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /api/v1/notifications:
+    get:
+      tags: [notifications]
+      summary: Уведомления пользователя
+      parameters:
+        - {name: unreadOnly, in: query, schema: {type: boolean, default: false}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список уведомлений
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NotificationList"}
+  /api/v1/notifications/unread-count:
+    get:
+      tags: [notifications]
+      summary: Количество непрочитанных
+      responses:
+        "200":
+          description: count
+          content:
+            application/json:
+              schema: {type: object, properties: {count: {type: integer}}}
+  /api/v1/notifications/{id}/read:
+    post:
+      tags: [notifications]
+      summary: Отметить прочитанным
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: ok
+  /api/v1/notifications/read-all:
+    post:
+      tags: [notifications]
+      summary: Отметить все прочитанными
+      responses:
+        "200":
+          description: Сколько обновлено
+          content:
+            application/json:
+              schema: {type: object, properties: {updated: {type: integer}}}
+
+  /api/v1/tournaments:
+    get:
+      tags: [tournaments]
+      summary: Публичный список турниров
+      security: []
+      parameters:
+        - {name: discipline, in: query, schema: {type: string}}
+        - {name: city, in: query, schema: {type: string}}
+        - {name: status, in: query, schema: {type: string, enum: [UPCOMING, ONGOING, FINISHED]}}
+        - {name: q, in: query, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список турниров
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TournamentList"}
+    post:
+      tags: [tournaments]
+      summary: Создание турнира (админ)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TournamentInput"}
+      responses:
+        "201":
+          description: Турнир
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Tournament"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/tournaments/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [tournaments]
+      summary: Турнир по id (с этапами и галереей)
+      security: []
+      responses:
+        "200":
+          description: Турнир
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Tournament"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [tournaments]
+      summary: Изменение турнира (админ)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TournamentInput"}
+      responses:
+        "200":
+          description: Турнир
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Tournament"}
+    put:
+      tags: [tournaments]
+      summary: Изменение турнира (совместимость)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TournamentInput"}
+      responses:
+        "200":
+          description: Турнир
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Tournament"}
+    delete:
+      tags: [tournaments]
+      summary: Удаление турнира (админ)
+      responses:
+        "200":
+          description: ok
+
+  /api/v1/tournament-applications:
+    get:
+      tags: [applications]
+      summary: Заявки (админ — все, капитан — свои)
+      parameters:
+        - {name: tournamentId, in: query, schema: {$ref: "#/components/schemas/Id"}}
+        - {name: teamId, in: query, schema: {$ref: "#/components/schemas/Id"}}
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/ApplicationStatus"}}
+        - {name: q, in: query, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список заявок
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApplicationList"}
+    post:
+      tags: [applications]
+      summary: Заявка команды на турнир (капитан)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [teamId, tournamentId]
+              properties:
+                teamId: {$ref: "#/components/schemas/Id"}
+                tournamentId: {$ref: "#/components/schemas/Id"}
+                additionalInfo: {type: string, maxLength: 500}
+      responses:
+        "201":
+          description: Заявка
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Application"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/tournament-applications/{id}/status:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    put:
+      tags: [applications]
+      summary: Решение по заявке (админ)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ApplicationDecision"}
+      responses:
+        "200":
+          description: Заявка
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Application"}
+        "409": {$ref: "#/components/responses/Conflict"}
+    patch:
+      tags: [applications]
+      summary: Решение по заявке (совместимость)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ApplicationDecision"}
+      responses:
+        "200":
+          description: Заявка
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Application"}
+
+  /api/v1/feedback:
+    post:
+      tags: [feedback]
+      summary: Публичная форма обратной связи
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/FeedbackInput"}
+      responses:
+        "201":
+          description: Обращение
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Feedback"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+
+  /api/v1/uploads:
+    post:
+      tags: [uploads]
+      summary: Загрузка изображения
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        "201":
+          description: URL и имя файла
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: {type: string, example: /uploads/20261201-abc.webp}
+                  name: {type: string}
+        "413":
+          description: Файл больше 10 МБ
+        "415":
+          description: Неподдерживаемый формат (нужен JPEG/PNG/WebP/GIF)
+  /api/v1/me/avatar:
+    post:
+      tags: [uploads]
+      summary: Загрузка аватара текущего пользователя
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        "200":
+          description: Обновлённый пользователь
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+
+  /api/v1/admin/users:
+    get:
+      tags: [admin]
+      summary: Список пользователей
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: role, in: query, schema: {$ref: "#/components/schemas/Role"}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список пользователей
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserList"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    post:
+      tags: [admin]
+      summary: Создание пользователя (пустой пароль → генерируется и отправляется)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AdminUserInput"}
+      responses:
+        "201":
+          description: Пользователь и сгенерированный пароль (если генерировался)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: {$ref: "#/components/schemas/User"}
+                  generatedPassword: {type: string}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/admin/users/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    patch:
+      tags: [admin]
+      summary: Изменение пользователя (роль, статус, профиль)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AdminUserInput"}
+      responses:
+        "200":
+          description: Пользователь
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "409": {$ref: "#/components/responses/Conflict"}
+    delete:
+      tags: [admin]
+      summary: Удаление пользователя (команды капитана удаляются)
+      responses:
+        "200":
+          description: ok
+        "409": {$ref: "#/components/responses/Conflict"}
+  /api/v1/admin/users/{id}/reset-password:
+    post:
+      tags: [admin]
+      summary: Сброс пароля на стандартный 12345678
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: ok}
+                  password: {type: string, example: "12345678"}
+
+  /api/v1/admin/teams:
+    get:
+      tags: [admin]
+      summary: Список команд
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: discipline, in: query, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список команд
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamList"}
+    post:
+      tags: [admin]
+      summary: Создание команды администратором
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AdminTeamInput"}
+      responses:
+        "201":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /api/v1/admin/teams/{id}:
+    parameters: [{$ref: "#/components/parameters/Id"}]
+    get:
+      tags: [admin]
+      summary: Команда по id
+      responses:
+        "200":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+    patch:
+      tags: [admin]
+      summary: Изменение команды
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AdminTeamInput"}
+      responses:
+        "200":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+    put:
+      tags: [admin]
+      summary: Изменение команды (совместимость)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AdminTeamInput"}
+      responses:
+        "200":
+          description: Команда
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Team"}
+    delete:
+      tags: [admin]
+      summary: Удаление команды
+      responses:
+        "200":
+          description: ok
+
+  /api/v1/admin/invitations:
+    get:
+      tags: [admin]
+      summary: Все приглашения
+      parameters:
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/InvitationStatus"}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список приглашений
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InvitationList"}
+
+  /api/v1/admin/feedback:
+    get:
+      tags: [admin]
+      summary: Обращения
+      parameters:
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/FeedbackStatus"}}
+        - {name: q, in: query, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список обращений
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FeedbackList"}
+  /api/v1/admin/feedback/{id}:
+    get:
+      tags: [admin]
+      summary: Обращение по id
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: Обращение
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Feedback"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /api/v1/admin/feedback/{id}/viewed:
+    put:
+      tags: [admin]
+      summary: Отметить обращение просмотренным
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      responses:
+        "200":
+          description: Обращение
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Feedback"}
+  /api/v1/admin/feedback/{id}/status:
+    put:
+      tags: [admin]
+      summary: Смена статуса обращения
+      parameters: [{$ref: "#/components/parameters/Id"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {$ref: "#/components/schemas/FeedbackStatus"}
+      responses:
+        "200":
+          description: Обращение
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Feedback"}
+
+  /api/v1/admin/applications:
+    get:
+      tags: [admin]
+      summary: Все заявки
+      parameters:
+        - {name: status, in: query, schema: {$ref: "#/components/schemas/ApplicationStatus"}}
+        - {name: q, in: query, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список заявок
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApplicationList"}
+
+  /api/v1/admin/stats:
+    get:
+      tags: [admin]
+      summary: Статистика (карточки и график по дням)
+      parameters:
+        - {name: period, in: query, schema: {type: string, enum: [today, 7d, 30d, month, year, custom], default: 30d}}
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        "200":
+          description: Статистика
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Stats"}
+
+  /api/v1/admin/logs:
+    get:
+      tags: [admin]
+      summary: Журнал действий администраторов
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: action, in: query, schema: {type: string}}
+        - {name: entityType, in: query, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список записей журнала
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AdminLogList"}
+  /api/v1/admin-logs:
+    get:
+      tags: [admin]
+      summary: Журнал (устаревший алиас /admin/logs)
+      deprecated: true
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: action, in: query, schema: {type: string}}
+        - {name: entityType, in: query, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        "200":
+          description: Список записей журнала
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AdminLogList"}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {$ref: "#/components/schemas/Id"}
+  responses:
+    BadRequest:
+      description: Некорректный запрос
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Unauthorized:
+      description: Нет или неверный токен
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Forbidden:
+      description: Недостаточно прав
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    NotFound:
+      description: Не найдено
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Conflict:
+      description: Конфликт данных
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    ValidationError:
+      description: Ошибка валидации
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    TooManyRequests:
+      description: Превышен лимит запросов
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+  schemas:
+    Id:
+      type: string
+      description: Идентификатор (bigint в виде строки)
+      example: "42"
+    Error:
+      type: object
+      properties:
+        message: {type: string}
+        code: {type: string, example: VALIDATION_ERROR}
+        fields:
+          type: object
+          additionalProperties: {type: string}
+    Role:
+      type: string
+      enum: [USER, ADMIN]
+    UserStatus:
+      type: string
+      enum: [ACTIVE, BLOCKED]
+    InvitationStatus:
+      type: string
+      enum: [pending, accepted, declined, cancelled]
+    ApplicationStatus:
+      type: string
+      enum: [NEW, APPROVED, REJECTED]
+    FeedbackStatus:
+      type: string
+      enum: [new, in_progress, closed]
+    PageMeta:
+      type: object
+      properties:
+        total: {type: integer}
+        page: {type: integer}
+        limit: {type: integer}
+    User:
+      type: object
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        email: {type: string, format: email}
+        role: {$ref: "#/components/schemas/Role"}
+        status: {$ref: "#/components/schemas/UserStatus"}
+        firstName: {type: string}
+        lastName: {type: string}
+        phone: {type: string}
+        telegram: {type: string}
+        birthDate: {type: [string, "null"], format: date}
+        bio: {type: string}
+        avatar: {type: string}
+        emailVerified: {type: boolean}
+        mustChangePassword: {type: boolean}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    UserSearchItem:
+      type: object
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        firstName: {type: string}
+        lastName: {type: string}
+        avatar: {type: string}
+        disciplines: {type: array, items: {type: string}}
+    TeamMember:
+      type: object
+      properties:
+        userId: {$ref: "#/components/schemas/Id"}
+        firstName: {type: string}
+        lastName: {type: string}
+        avatar: {type: string}
+        captain: {type: boolean}
+        joinedAt: {type: string, format: date-time}
+    Team:
+      type: object
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        name: {type: string}
+        discipline: {type: string}
+        captainId: {$ref: "#/components/schemas/Id"}
+        captainName: {type: string}
+        members: {type: array, items: {$ref: "#/components/schemas/TeamMember"}}
+        memberCount: {type: integer}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    Invitation:
+      type: object
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        teamId: {$ref: "#/components/schemas/Id"}
+        teamName: {type: string}
+        discipline: {type: string}
+        senderId: {$ref: "#/components/schemas/Id"}
+        senderName: {type: string}
+        recipientId: {$ref: "#/components/schemas/Id"}
+        recipientName: {type: string}
+        status: {$ref: "#/components/schemas/InvitationStatus"}
+        createdAt: {type: string, format: date-time}
+        respondedAt: {type: [string, "null"], format: date-time}
+    Notification:
+      type: object
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        userId: {$ref: "#/components/schemas/Id"}
+        type: {type: string, example: invitation}
+        title: {type: string}
+        message: {type: string}
+        read: {type: boolean}
+        invitationId: {$ref: "#/components/schemas/Id"}
+        applicationId: {$ref: "#/components/schemas/Id"}
+        createdAt: {type: string, format: date-time}
+    Stage:
+      type: object
+      properties:
+        position: {type: integer}
+        title: {type: string}
+        description: {type: string}
+        startAt: {type: [string, "null"], format: date-time}
+        endAt: {type: [string, "null"], format: date-time}
+    Tournament:
+      type: object
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        publicNumber: {type: string, example: PC-2027-000001, readOnly: true}
+        name: {type: string}
+        discipline: {type: string}
+        format: {type: string}
+        city: {type: string}
+        venue: {type: string}
+        shortDescription: {type: string}
+        description: {type: string}
+        startAt: {type: string, format: date-time}
+        endAt: {type: string, format: date-time}
+        registrationEndsAt: {type: [string, "null"], format: date-time}
+        imageUrl: {type: string}
+        rules: {type: array, items: {type: string}}
+        teamSize: {type: integer}
+        maxTeams: {type: integer}
+        organizerName: {type: string}
+        organizerUrl: {type: string}
+        prize: {type: string}
+        history: {type: string}
+        winnerTeamId: {$ref: "#/components/schemas/Id"}
+        stages: {type: array, items: {$ref: "#/components/schemas/Stage"}}
+        gallery: {type: array, items: {type: string}}
+        status: {type: string, enum: [UPCOMING, ONGOING, FINISHED], readOnly: true}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    Application:
+      type: object
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        teamId: {$ref: "#/components/schemas/Id"}
+        teamName: {type: string}
+        discipline: {type: string}
+        tournamentId: {$ref: "#/components/schemas/Id"}
+        tournamentName: {type: string}
+        captainName: {type: string}
+        additionalInfo: {type: string}
+        status: {$ref: "#/components/schemas/ApplicationStatus"}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        decidedAt: {type: [string, "null"], format: date-time}
+    Feedback:
+      type: object
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        name: {type: string}
+        email: {type: string, format: email}
+        topic: {type: string}
+        message: {type: string}
+        status: {$ref: "#/components/schemas/FeedbackStatus"}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        viewedAt: {type: [string, "null"], format: date-time}
+    AdminLog:
+      type: object
+      properties:
+        id: {$ref: "#/components/schemas/Id"}
+        adminId: {$ref: "#/components/schemas/Id"}
+        admin: {type: string}
+        action: {type: string}
+        entityType: {type: string}
+        entityId: {type: string}
+        details: {type: object, additionalProperties: true}
+        ip: {type: string}
+        date: {type: string, format: date-time}
+    StatsCards:
+      type: object
+      properties:
+        newUsers: {type: integer}
+        teams: {type: integer}
+        tournaments: {type: integer}
+        applications: {type: integer}
+        approvedApplications: {type: integer}
+        invitations: {type: integer}
+        feedback: {type: integer}
+        adminActions: {type: integer}
+    StatsPoint:
+      type: object
+      properties:
+        date: {type: string, format: date}
+        users: {type: integer}
+        teams: {type: integer}
+        invitations: {type: integer}
+        feedback: {type: integer}
+        activity: {type: integer}
+    Stats:
+      type: object
+      properties:
+        period: {type: string}
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        cards: {$ref: "#/components/schemas/StatsCards"}
+        chart: {type: array, items: {$ref: "#/components/schemas/StatsPoint"}}
+    TeamList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Team"}}
+        meta: {$ref: "#/components/schemas/PageMeta"}
+    UserList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/User"}}
+        meta: {$ref: "#/components/schemas/PageMeta"}
+    InvitationList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Invitation"}}
+        meta: {$ref: "#/components/schemas/PageMeta"}
+    NotificationList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Notification"}}
+        meta: {$ref: "#/components/schemas/PageMeta"}
+    TournamentList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Tournament"}}
+        meta: {$ref: "#/components/schemas/PageMeta"}
+    ApplicationList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Application"}}
+        meta: {$ref: "#/components/schemas/PageMeta"}
+    FeedbackList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/Feedback"}}
+        meta: {$ref: "#/components/schemas/PageMeta"}
+    AdminLogList:
+      type: object
+      properties:
+        items: {type: array, items: {$ref: "#/components/schemas/AdminLog"}}
+        meta: {$ref: "#/components/schemas/PageMeta"}
+    TokenResponse:
+      type: object
+      properties:
+        token: {type: string}
+        expiresAt: {type: string, format: date-time}
+        user: {$ref: "#/components/schemas/User"}
+    RegisterInput:
+      type: object
+      required: [firstName, lastName, email, password]
+      properties:
+        firstName: {type: string, maxLength: 100}
+        lastName: {type: string, maxLength: 100}
+        email: {type: string, format: email}
+        password: {type: string, minLength: 8}
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string}
+    CodeInput:
+      type: object
+      required: [email, code]
+      properties:
+        email: {type: string, format: email}
+        code: {type: string, minLength: 6, maxLength: 6}
+    ProfileInput:
+      type: object
+      properties:
+        firstName: {type: string}
+        lastName: {type: string}
+        phone: {type: string}
+        telegram: {type: string}
+        birthDate: {type: string, format: date}
+        bio: {type: string}
+        avatar: {type: string}
+    TeamInput:
+      type: object
+      required: [name, discipline]
+      properties:
+        name: {type: string}
+        discipline: {type: string}
+    AdminTeamInput:
+      type: object
+      required: [name, discipline]
+      properties:
+        name: {type: string}
+        discipline: {type: string}
+        memberIds: {type: array, items: {$ref: "#/components/schemas/Id"}}
+        captainId: {$ref: "#/components/schemas/Id"}
+    AdminUserInput:
+      type: object
+      properties:
+        firstName: {type: string}
+        lastName: {type: string}
+        email: {type: string, format: email}
+        phone: {type: string}
+        telegram: {type: string}
+        birthDate: {type: string, format: date}
+        bio: {type: string}
+        avatar: {type: string}
+        role: {$ref: "#/components/schemas/Role"}
+        status: {$ref: "#/components/schemas/UserStatus"}
+        password: {type: string, description: Пусто — пароль генерируется и отправляется на почту}
+    StageInput:
+      type: object
+      properties:
+        position: {type: integer}
+        title: {type: string}
+        description: {type: string}
+        startAt: {type: [string, "null"], format: date-time}
+        endAt: {type: [string, "null"], format: date-time}
+    TournamentInput:
+      type: object
+      required: [name, discipline, city, shortDescription, startAt, endAt, teamSize, maxTeams]
+      properties:
+        name: {type: string}
+        discipline: {type: string}
+        format: {type: string}
+        city: {type: string}
+        venue: {type: string}
+        shortDescription: {type: string, maxLength: 500}
+        description: {type: string}
+        startAt: {type: string, format: date-time}
+        endAt: {type: string, format: date-time}
+        registrationEndsAt: {type: [string, "null"], format: date-time}
+        imageUrl: {type: string}
+        rules: {type: array, items: {type: string}}
+        teamSize: {type: integer, minimum: 1}
+        maxTeams: {type: integer, minimum: 1}
+        organizerName: {type: string}
+        organizerUrl: {type: string}
+        prize: {type: string}
+        history: {type: string}
+        winnerTeamId: {$ref: "#/components/schemas/Id"}
+        stages: {type: array, items: {$ref: "#/components/schemas/StageInput"}}
+        gallery: {type: array, items: {type: string}}
+    FeedbackInput:
+      type: object
+      required: [name, email, topic, message]
+      properties:
+        name: {type: string}
+        email: {type: string, format: email}
+        topic: {type: string}
+        message: {type: string, maxLength: 2000}
+    ApplicationDecision:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [APPROVED, REJECTED]}
