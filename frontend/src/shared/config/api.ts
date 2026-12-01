@@ -11,3 +11,6 @@ const ENV_API_BASE_URL =
   typeof process !== "undefined" ? process.env.NEXT_PUBLIC_API_URL : undefined;
 
 export const API_BASE_URL = (ENV_API_BASE_URL?.trim() || DEFAULT_API_BASE_URL).replace(/\/+$/, "");
+
+/** Корень сервера без `/api/v1` — для ссылок на загруженные файлы. */
+export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1$/, "");

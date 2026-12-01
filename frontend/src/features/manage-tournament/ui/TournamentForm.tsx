@@ -8,6 +8,7 @@ import { type TournamentDraft } from "@/entities/platform";
 import { Modal } from "@/shared/ui/Modal";
 import { SecondaryButton } from "@/shared/ui/Button";
 import { ActionError } from "@/shared/ui/ActionError";
+import { uploadFile } from "@/shared/api";
 
 export function TournamentForm({
   tournament,
@@ -40,6 +41,8 @@ export function TournamentForm({
     [startTime, setStartTime] = useState(initialStart.slice(11, 16)),
     [endDate, setEndDate] = useState(initialEnd.slice(0, 10)),
     [endTime, setEndTime] = useState(initialEnd.slice(11, 16)),
+    [teamSize, setTeamSize] = useState(String(tournament?.teamSize ?? 5)),
+    [maxTeams, setMaxTeams] = useState(String(tournament?.maxTeams ?? 16)),
     [showStartTime, setShowStartTime] = useState(true),
     [showEndDate, setShowEndDate] = useState(true),
     [showEndTime, setShowEndTime] = useState(true),
@@ -62,17 +65,16 @@ export function TournamentForm({
     }
     setError("");
     setReading(true);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setImageName(file.name);
-      setPreview(String(reader.result));
-      setReading(false);
-    };
-    reader.onerror = () => {
-      setError("Не удалось прочитать изображение");
-      setReading(false);
-    };
-    reader.readAsDataURL(file);
+    void uploadFile(file)
+      .then((uploaded) => {
+        setImageName(uploaded.name);
+        setPreview(uploaded.url);
+      })
+      .catch((reason: unknown) => {
+        setError(reason instanceof Error ? reason.message : "Не удалось загрузить изображение");
+        if (inputRef.current) inputRef.current.value = "";
+      })
+      .finally(() => setReading(false));
   };
 
   const removeImage = () => {
@@ -118,9 +120,11 @@ export function TournamentForm({
         fullDescription,
         city,
         startAt,
-        endAt: endAt as any, // Приводим тип, чтобы TS не ругался на null
+        endAt: endAt ?? undefined,
         imageName,
         imageUrl: preview,
+        teamSize: Number(teamSize) || 5,
+        maxTeams: Number(maxTeams) || 16,
       },
       page,
       tournament ? venue.trim() : undefined,
@@ -186,6 +190,36 @@ export function TournamentForm({
           </span>
           <input value={city} onChange={(event) => setCity(event.target.value)} required />
         </label>
+        <div className="form-split">
+          <label>
+            <span>
+              Игроков в команде <b className="required">*</b>
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={teamSize}
+              onChange={(event) => setTeamSize(event.target.value)}
+              disabled={busy}
+              required
+            />
+          </label>
+          <label>
+            <span>
+              Команд максимум <b className="required">*</b>
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={256}
+              value={maxTeams}
+              onChange={(event) => setMaxTeams(event.target.value)}
+              disabled={busy}
+              required
+            />
+          </label>
+        </div>
         {tournament && (
           <label>
             <span>
