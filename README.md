@@ -33,7 +33,7 @@ make build
 ```bash
 cd frontend
 npm install
-npm run dev          # http://localhost:5173
+npm run dev         
 npm run typecheck
 npm run build
 ```
