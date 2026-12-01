@@ -22,7 +22,7 @@ npm run lint
 npm run format:check
 npm run typecheck
 npm run check:architecture
-npm run test:feedback
+npm run test:api
 npm run build
 npm run start
 ```

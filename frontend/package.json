@@ -11,12 +11,13 @@
     "build": "node scripts/run-framework.mjs build",
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
-    "test:feedback": "node --experimental-vm-modules scripts/test-feedback.mjs",
     "db:generate": "drizzle-kit generate",
     "format": "prettier --write \"src/**/*.{ts,tsx,js,jsx,css,json}\" \"app/**/*.{ts,tsx}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,js,jsx,css,json}\" \"app/**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",
-    "check:architecture": "node scripts/check-architecture.mjs"
+    "check:architecture": "node scripts/check-architecture.mjs",
+    "test:api": "node scripts/test-api.mjs",
+    "test": "node scripts/test-api.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

@@ -15,7 +15,7 @@ export const apiClient = {
     return res.json();
   },
 
-  async post(endpoint: string, body: any) {
+  async post(endpoint: string, body: unknown) {
     const token = localStorage.getItem("jwt_token");
     const res = await fetch(`${BASE_URL}${endpoint}`, {
       method: "POST",
