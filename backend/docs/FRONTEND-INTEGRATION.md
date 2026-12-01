@@ -16,18 +16,19 @@
 2. **Конфиг** — `src/shared/config/api.ts`, `NEXT_PUBLIC_API_URL`, дефолт
    `https://api.80.71.226.126.nip.io/api/v1`.
 3. **Токен** — `localStorage["jwt_token"]`, выход теперь вызывает `POST /auth/logout`.
-4. **Действия** — команды (`POST /teams`, `/admin/teams`, `/teams/{id}/leave`, `/teams/{id}/captain`),
+4. **Аутентификация** — подтверждение e-mail кодом, вход при `EMAIL_NOT_VERIFIED`, восстановление
+   пароля (e-mail → код → новый пароль) реализованы в `AuthModal`/`AuthProvider`.
+5. **Действия** — команды (`POST /teams`, `/admin/teams`, `/teams/{id}/leave`, `/teams/{id}/captain`),
    приглашения (`POST /invitations`, `DELETE /invitations/{id}`), заявки, турниры, админ-пользователи.
 
 Осталось:
 
-1. **Подтверждение e-mail кодом** — методы `authService.verifyEmail/resendCode` готовы, нужен шаг в UI
-   после регистрации и при `EMAIL_NOT_VERIFIED` на входе.
-2. **Восстановление пароля** — `authService.forgotPassword/resetPassword` готовы, нужен экран
-   «забыли пароль» (e-mail → код → новый пароль).
-3. **Загрузка изображений** — турниры и аватар через `POST /uploads` и `POST /me/avatar` (multipart).
-4. **Турнирная форма** — бэкенд требует `endAt`, `teamSize`, `maxTeams`; сейчас подставляются значения
+1. **Загрузка изображений** — турниры и аватар через `POST /uploads` и `POST /me/avatar` (multipart),
+   сейчас картинка читается в data-URL прямо в форме.
+2. **Турнирная форма** — бэкенд требует `endAt`, `teamSize`, `maxTeams`; сейчас подставляются значения
    по умолчанию (`+1 день`, 5 игроков, 16 команд) — поля стоит вынести в форму.
+3. **Устаревший тест** `npm run test:feedback` проверяет старый локальный адаптер (IndexedDB) и падает
+   на `fetch is not defined` — его нужно переписать под HTTP-сервис.
 
 ## Соответствие операций
 
