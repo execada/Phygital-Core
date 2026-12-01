@@ -7,7 +7,7 @@
 ```
 Phygital-Core/           # git: execada/Phygital-Core
 ├── backend/             # Go 1.24 + PostgreSQL 16 + Docker + Caddy, REST /api/v1
-├── frontend/            # Next.js; отдельный репозиторий shablnskliy/Phygital-Core-Frontend, исключён из git бэкенда
+├── frontend/            # Next.js; отдельный git внутри папки, в репозиторий бэкенда не входит
 ├── .github/workflows/   # CI/CD; все шаги запускаются с working-directory: backend
 └── HANDOFF.md
 ```
@@ -37,7 +37,7 @@ Git-команды бэкенда — из корня репозитория (`g
 7. Телефон/Telegram/дата рождения видны только владельцу и админам.
 8. Публичный номер турнира генерируется сервером (`PC-YYYY-NNNNNN`), менять нельзя.
 9. Дамп старой MySQL будет передан позже — миграция отдельным этапом.
-10. Фронтенд — отдельный проект; репозиторий `shablnskliy/Phygital-Core-Frontend` не трогать.
+10. Фронтенд — наш проект: лежит в `frontend/` (отдельный git), правим свободно.
 11. PostgreSQL.
 12. «Активность» = уникальные пользователи с действиями за день (`analytics_events`).
 
@@ -54,7 +54,7 @@ Git-команды бэкенда — из корня репозитория (`g
 - Подтвердить домен в Brevo и перейти на `no-reply@phygitalcore.ru`.
 - Миграция данных из старой MySQL (ждём дамп).
 - Партнёрские турниры (этап 2).
-- Переключение фронтенда с `https://phygitalcore.ru/api/v1` на новый API (план — `backend/docs/FRONTEND-INTEGRATION.md`).
+- Фронтенд: базовый URL уже берётся из `NEXT_PUBLIC_API_URL` (дефолт — прод), осталось привести контракты действий к новому API (`{items,meta}`, коды, uploads) — см. `backend/docs/FRONTEND-INTEGRATION.md`.
 - Опционально: метрики Prometheus.
 
 ## Проверки

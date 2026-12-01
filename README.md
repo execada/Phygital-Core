@@ -38,12 +38,10 @@ npm run typecheck
 npm run build
 ```
 
-Репозиторий: `shablnskliy/Phygital-Core-Frontend`. Папка исключена из git бэкенда (`.gitignore`),
-git-команды выполняются внутри `frontend/`.
+Папка исключена из git бэкенда (`.gitignore`), git-команды выполняются внутри `frontend/`.
 
 ## Связка
 
-Фронтенд сейчас ходит на старый домен `https://phygitalcore.ru/api/v1` (захардкожен в
-`frontend/src/shared/api/apiClient.ts`, `src/entities/platform/model/PlatformProvider.tsx` и
-`src/entities/platform/api/*Actions.ts`). Новый API — `https://api.80.71.226.126.nip.io/api/v1`,
-план переключения: [backend/docs/FRONTEND-INTEGRATION.md](backend/docs/FRONTEND-INTEGRATION.md).
+Фронтенд берёт адрес API из `frontend/src/shared/config/api.ts`: `NEXT_PUBLIC_API_URL`, по умолчанию
+`https://api.80.71.226.126.nip.io/api/v1`. План доработки контрактов:
+[backend/docs/FRONTEND-INTEGRATION.md](backend/docs/FRONTEND-INTEGRATION.md).

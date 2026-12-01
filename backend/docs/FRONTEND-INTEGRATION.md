@@ -1,12 +1,14 @@
 # Интеграция фронтенда с бэкендом
 
-Фронтенд сейчас работает полностью локально (`src/shared/api/localDataSource.ts` → IndexedDB/localStorage).
-Бэкенд готов и задеплоен, но **фронтенд не изменялся** — по договорённости правки только после согласования.
+Бэкенд готов и задеплоен. Фронтенд лежит в `frontend/` (отдельный git) и уже переведён на единый
+базовый URL: `src/shared/config/api.ts` берёт `NEXT_PUBLIC_API_URL`, по умолчанию
+`https://api.80.71.226.126.nip.io/api/v1`. Часть данных по-прежнему идёт через локальный
+`src/shared/api/localDataSource.ts` (IndexedDB/localStorage) — ниже, что осталось перевести на HTTP.
 
 ## Что нужно изменить (минимальный объём)
 
 1. **Новый источник данных** `src/shared/api/httpDataSource.ts`, реализующий существующий интерфейс `DataSource`.
-2. **Конфиг**: `NEXT_PUBLIC_API_URL=https://api.80.71.226.126.nip.io/api/v1` (позже — `https://api.phygitalcore.ru/api/v1`).
+2. **Конфиг**: сделано — `frontend/src/shared/config/api.ts`, `NEXT_PUBLIC_API_URL` (`.env.example`), дефолт `https://api.80.71.226.126.nip.io/api/v1`.
 3. **Токен**: `localStorage["jwt_token"]` (уже используется в старом `apiClient.ts`).
 4. **Форма входа**: ошибки `EMAIL_NOT_VERIFIED` → показать ввод кода; добавить шаг «код из письма» после регистрации.
 5. **Восстановление пароля**: экран «забыли пароль» → e-mail → код → новый пароль (новый UI-сценарий).
