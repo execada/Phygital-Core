@@ -1,20 +1,31 @@
+import { API_BASE_URL } from "@/shared/config";
 import { type PlatformActions } from "../model/types";
-
 import { type ActionContext } from "./actionContext";
-// Domain operations share one permission and atomic storage boundary.
 export function createNotificationActions(
   context: ActionContext,
 ): Pick<PlatformActions, "markNotificationsRead"> {
-  const { signedInUser, mutate, setStorageError } = context;
+  const { signedInUser, state, mutate } = context;
   return {
-    markNotificationsRead: () => {
-      if (!signedInUser) return;
-      void mutate((previous) => ({
+    markNotificationsRead: async () => {
+      if (!signedInUser) throw new Error("Требуется авторизация");
+      const ids = new Set(
+        state.notifications
+          .filter((item) => item.userId === signedInUser.id && !item.read)
+          .map((item) => item.id),
+      );
+      if (!ids.size) return;
+      const response = await fetch(`${API_BASE_URL}/notifications/read-all`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${localStorage.getItem("jwt_token")}` },
+      });
+      if (!response.ok)
+        throw new Error("Не удалось отметить уведомления прочитанными. Повторите попытку.");
+      await mutate((previous) => ({
         ...previous,
         notifications: previous.notifications.map((item) =>
-          item.userId === signedInUser.id ? { ...item, read: true } : item,
+          item.userId === signedInUser.id && ids.has(item.id) ? { ...item, read: true } : item,
         ),
-      })).catch(() => setStorageError("Не удалось отметить уведомления прочитанными"));
+      }));
     },
   };
 }

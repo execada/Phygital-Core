@@ -3,6 +3,8 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from "lucide-react";
 import {
+  tournamentSections,
+  type TournamentSection,
   getTournamentPageDefaults,
   tournamentPageService,
   validateTournamentPage,
@@ -35,13 +37,11 @@ export function TournamentPageEditor({
   content,
   teams,
   close,
-  savePage,
 }: {
   tournament: Tournament;
   content?: TournamentPageContent;
   teams: Team[];
   close: () => void;
-  savePage?: (content: TournamentPageContent) => Promise<void>;
 }) {
   const { user } = useAuth();
   const [initial] = useState(() => content ?? getTournamentPageDefaults(tournament));
@@ -104,8 +104,7 @@ export function TournamentPageEditor({
         const validated = validateTournamentPage(draft);
         if (validated.winnerTeamId && !teams.some((team) => team.id === validated.winnerTeamId))
           throw new Error("Выберите существующую команду-победителя");
-        if (savePage) await savePage(validated);
-        else await tournamentPageService.save(tournament.id, validated, user);
+        await tournamentPageService.save(tournament.id, validated, user);
       },
       "Страница турнира сохранена",
     ).then((ok) => {
@@ -136,6 +135,29 @@ export function TournamentPageEditor({
     >
       <form className="tournament-page-editor" onSubmit={submit} aria-busy={locked}>
         <fieldset disabled={locked}>
+          <section className="tpe-section tpe-visibility">
+            <h3>Блоки страницы</h3>
+            <p>
+              Все блоки необязательны. Выключенные блоки скрыты, их содержимое сохраняется. Пустые
+              текстовые блоки также не отображаются.
+            </p>
+            <div className="tpe-visibility-grid">
+              {(Object.entries(tournamentSections) as [TournamentSection, string][]).map(
+                ([key, label]) => (
+                  <label key={key}>
+                    <input
+                      type="checkbox"
+                      checked={draft.sections?.[key] !== false}
+                      onChange={(event) =>
+                        update("sections", { ...draft.sections, [key]: event.target.checked })
+                      }
+                    />
+                    {label}
+                  </label>
+                ),
+              )}
+            </div>
+          </section>
           <section className="tpe-section">
             <h3>Основная информация</h3>
             <label>
@@ -144,7 +166,6 @@ export function TournamentPageEditor({
                 placeholder="Название площадки и адрес"
                 value={draft.venue}
                 onChange={(event) => update("venue", event.target.value)}
-                required
               />
             </label>
             <div className="form-split">
@@ -154,7 +175,6 @@ export function TournamentPageEditor({
                   placeholder="Например, 5 × 5"
                   value={draft.teamSize}
                   onChange={(event) => update("teamSize", event.target.value)}
-                  required
                 />
               </label>
               <label>
@@ -163,7 +183,6 @@ export function TournamentPageEditor({
                   placeholder="Например, 16 или Не ограничено"
                   value={draft.teamLimit}
                   onChange={(event) => update("teamLimit", event.target.value)}
-                  required
                 />
               </label>
             </div>
@@ -172,7 +191,6 @@ export function TournamentPageEditor({
               <input
                 value={draft.organizerName}
                 onChange={(event) => update("organizerName", event.target.value)}
-                required
               />
             </label>
             <label>
@@ -181,7 +199,6 @@ export function TournamentPageEditor({
                 type="url"
                 value={draft.organizerUrl}
                 onChange={(event) => update("organizerUrl", event.target.value)}
-                required
               />
             </label>
             <label>
@@ -189,7 +206,6 @@ export function TournamentPageEditor({
               <input
                 value={draft.disciplines.join(",")}
                 onChange={(event) => update("disciplines", event.target.value.split(","))}
-                required
               />
             </label>
             <p>Каждая дисциплина отобразится отдельным тегом.</p>
@@ -237,7 +253,6 @@ export function TournamentPageEditor({
                 rows={7}
                 value={draft.about}
                 onChange={(event) => update("about", event.target.value)}
-                required
               />
             </label>
             <small>Без ограничения количества символов. Переносы строк сохраняются.</small>
@@ -256,7 +271,6 @@ export function TournamentPageEditor({
                       stages[index] = event.target.value;
                       update("stages", stages);
                     }}
-                    required
                   />
                 </label>
               ),
@@ -282,14 +296,12 @@ export function TournamentPageEditor({
                         ),
                       )
                     }
-                    required
                   />
                 </label>
                 <Button
                   type="button"
                   variant="danger"
                   aria-label={`Удалить правило ${index + 1}`}
-                  disabled={draft.rules.length === 1}
                   onClick={() =>
                     remove("Удалить правило участия?", () =>
                       update(

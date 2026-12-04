@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, useDeferredValue } from "react";
+import { useEffect, useRef, useState, useMemo, useDeferredValue } from "react";
 import { CircleUserRound, RefreshCw, Search, Send } from "lucide-react";
 import { type Team } from "@/entities/team";
 import { type User } from "@/entities/user";
@@ -26,57 +26,75 @@ export function InvitePlayersModal({
   const { user } = useAuth();
   const lockReason = useTeamLock(team.id);
   const [query, setQuery] = useState(""),
-    [failed, setFailed] = useState(false),
+    [retryCount, setRetryCount] = useState(0),
     [busy, setBusy] = useState("");
-  const debounced = useDeferredValue(query),
-    loading = debounced !== query;
+  const [search, setSearch] = useState<{
+    query: string;
+    items: User[];
+    status: "idle" | "loading" | "ready" | "error";
+    error: string;
+  }>({ query: "", items: [], status: "idle", error: "" });
+  const debounced = useDeferredValue(query);
+  const loading =
+    user?.role !== "ADMIN" &&
+    query.trim().length >= 2 &&
+    (debounced !== query || search.query !== debounced.trim() || search.status === "loading");
+  const failed = query.trim().length >= 2 && search.query === query.trim() ? search.error : "";
+  const lock = useRef(false);
   // Админ ищет по уже загруженному списку, капитан — через /users/search.
-  const [remote, setRemote] = useState<User[]>([]);
+  const remote = search.items;
   useEffect(() => {
     if (user?.role === "ADMIN") return;
     const value = debounced.trim();
-    let cancelled = false;
-    if (value.length < 2) {
-      const clear = setTimeout(() => {
-        if (!cancelled) setRemote([]);
-      }, 0);
-      return () => {
-        cancelled = true;
-        clearTimeout(clear);
-      };
-    }
+    const controller = new AbortController();
+    if (value.length < 2) return;
     const timer = setTimeout(() => {
-      searchUsers(value)
+      setSearch({ query: value, items: [], status: "loading", error: "" });
+      searchUsers(value, controller.signal)
         .then((items) => {
-          if (!cancelled) setRemote(items);
+          if (!controller.signal.aborted)
+            setSearch({ query: value, items, status: "ready", error: "" });
         })
-        .catch(() => {
-          if (!cancelled) setRemote([]);
+        .catch((reason) => {
+          if (!controller.signal.aborted)
+            setSearch({
+              query: value,
+              items: [],
+              status: "error",
+              error: reason instanceof Error ? reason.message : "Не удалось загрузить игроков",
+            });
         });
     }, 250);
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [debounced, user?.role]);
+  }, [debounced, user?.role, retryCount]);
   const results = useMemo(() => {
-    const source = user?.role === "ADMIN" ? store.state.users : remote;
+    const source =
+      user?.role === "ADMIN"
+        ? store.state.users
+        : query.trim().length < 2 || search.query !== debounced.trim() || failed
+          ? []
+          : remote;
     return source.filter(
       (candidate) =>
         candidate.id !== user?.id &&
         candidate.role !== "ADMIN" &&
-        matchesPlayerSearch(candidate, debounced),
+        (user?.role !== "ADMIN" || matchesPlayerSearch(candidate, debounced)),
     );
-  }, [debounced, store.state.users, remote, user?.id, user?.role]);
+  }, [query, debounced, failed, search.query, store.state.users, remote, user?.id, user?.role]);
   const statusFor = (candidate: User) => {
     if (team.members.some((member) => member.id === candidate.id)) return "member";
+    if (candidate.disciplines?.includes(team.discipline)) return "occupied";
     const latest = store.state.invitations.find(
       (item) => item.teamId === team.id && item.recipientId === candidate.id,
     );
     return latest?.status === "accepted" ? "available" : (latest?.status ?? "available");
   };
   const invite = async (candidate: User) => {
-    if (busy) return;
+    if (lock.current || lockReason) return;
+    lock.current = true;
     setBusy(candidate.id);
     try {
       await store.sendInvitation(team.id, candidate.id);
@@ -87,11 +105,13 @@ export function InvitePlayersModal({
       );
     } finally {
       setBusy("");
+      lock.current = false;
     }
   };
   const invitations = store.state.invitations.filter((item) => item.teamId === team.id);
   const cancel = async (id: string) => {
-    if (busy) return;
+    if (lock.current || lockReason) return;
+    lock.current = true;
     setBusy(id);
     try {
       await store.cancelInvitation(id);
@@ -102,9 +122,10 @@ export function InvitePlayersModal({
       );
     } finally {
       setBusy("");
+      lock.current = false;
     }
   };
-  const retry = () => setFailed(false);
+  const retry = () => setRetryCount((value) => value + 1);
   return (
     <Modal
       title={`Пригласить в ${team.name}`}
@@ -123,22 +144,28 @@ export function InvitePlayersModal({
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Поиск игрока по имени или телефону"
+            placeholder="Поиск игрока по имени или фамилии"
             autoFocus
           />
         </label>
         {loading && <p className="loading-line">Ищем зарегистрированных пользователей…</p>}
         {failed && (
           <div className="search-state">
-            <p className="form-error">Не удалось загрузить результаты.</p>
+            <p className="form-error">{failed}</p>
             <Button variant="secondary" className="secondary" onClick={retry}>
               <RefreshCw />
               Повторить
             </Button>
           </div>
         )}
-        {!loading && !failed && query.trim() && !results.length && (
-          <p className="search-state">Ничего не найдено. Проверьте имя или номер телефона.</p>
+        {!loading && !failed && query.trim().length >= 2 && !results.length && (
+          <p className="search-state">Ничего не найдено. Проверьте имя или фамилию.</p>
+        )}
+        {user?.role !== "ADMIN" && query.trim().length < 2 && (
+          <p className="search-state">
+            Полный каталог игроков появится позже. Пока введите минимум две буквы имени или фамилии
+            для поиска.
+          </p>
         )}
         <div className="invite-results">
           {!loading &&
@@ -151,7 +178,9 @@ export function InvitePlayersModal({
                     <b>
                       {candidate.firstName} {candidate.lastName}
                     </b>
-                    <small>{maskPhone(candidate.phone)}</small>
+                    <small>
+                      {candidate.phone ? maskPhone(candidate.phone) : "Зарегистрированный игрок"}
+                    </small>
                   </span>
                   {status === "available" || status === "declined" || status === "cancelled" ? (
                     <Button
@@ -166,7 +195,11 @@ export function InvitePlayersModal({
                     </Button>
                   ) : (
                     <Badge tone={status === "member" ? "green" : "blue"}>
-                      {status === "member" ? "Уже в составе" : "Уже приглашён"}
+                      {status === "member"
+                        ? "Уже в составе"
+                        : status === "occupied"
+                          ? "Уже в этой дисциплине"
+                          : "Уже приглашён"}
                     </Badge>
                   )}
                 </div>

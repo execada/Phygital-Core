@@ -48,7 +48,7 @@ export interface PlatformActions {
   sendInvitation: (teamId: string, recipientId: string) => Promise<void>;
   respondInvitation: (invitationId: string, response: "accepted" | "declined") => Promise<void>;
   cancelInvitation: (invitationId: string) => Promise<void>;
-  markNotificationsRead: () => void;
+  markNotificationsRead: () => Promise<void>;
   submitTournamentApplication: (
     teamId: string,
     tournamentId: string,

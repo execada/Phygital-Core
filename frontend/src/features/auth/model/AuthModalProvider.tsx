@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { AuthModal } from "../ui/AuthModal";
-type AuthMode = "login" | "register";
+type AuthMode = "login" | "register" | "forgot";
 
 type AuthModalContextValue = {
   openAuth: (mode?: AuthMode, next?: string) => void;
@@ -23,7 +23,14 @@ export function AuthModalProvider({ children }: { children: ReactNode }) {
   return (
     <AuthModalContext.Provider value={value}>
       {children}
-      {state && <AuthModal initialMode={state.mode} next={state.next} onClose={closeAuth} />}
+      {state && (
+        <AuthModal
+          key={state.mode}
+          initialMode={state.mode}
+          next={state.next}
+          onClose={closeAuth}
+        />
+      )}
     </AuthModalContext.Provider>
   );
 }
