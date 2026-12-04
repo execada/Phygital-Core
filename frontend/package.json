@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit",
     "check:architecture": "node scripts/check-architecture.mjs",
     "test:api": "node scripts/test-api.mjs",
+    "test:flows": "node scripts/test-frontend-flows.mjs",
     "test": "node scripts/test-api.mjs"
   },
   "dependencies": {

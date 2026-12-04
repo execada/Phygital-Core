@@ -1,5 +1,6 @@
 export type UserRole = "USER" | "ADMIN";
 export interface User {
+  disciplines?: string[];
   id: string;
   firstName: string;
   lastName: string;

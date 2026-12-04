@@ -2,7 +2,7 @@ import { API_BASE_URL } from "@/shared/config";
 import { type PlatformActions } from "../model/types";
 import { type InvitationStatus } from "@/entities/team-invitation/@x/platform";
 import { type ActionContext } from "./actionContext";
-import { toInvitation } from "./adapters";
+import { toInvitation, toTeam } from "./adapters";
 
 export function createInvitationActions(
   context: ActionContext,
@@ -18,12 +18,23 @@ export function createInvitationActions(
       if (!signedInUser) throw new Error("Требуется авторизация");
       const team = state.teams.find((item) => item.id === teamId),
         recipient = state.users.find((item) => item.id === recipientId);
-      if (!team || !recipient) throw new Error("Команда или пользователь не найдены");
+      if (!team) throw new Error("Команда не найдена");
+      if (!recipientId || recipientId === signedInUser.id || recipient?.role === "ADMIN")
+        throw new Error("Выберите другого игрока");
+      if (team.members.some((item) => item.id === recipientId))
+        throw new Error("Игрок уже в составе");
+      if (
+        state.invitations.some(
+          (item) =>
+            item.teamId === teamId && item.recipientId === recipientId && item.status === "pending",
+        )
+      )
+        throw new Error("Игрок уже приглашён");
 
       if (!team.members.some((member) => member.id === signedInUser.id && member.captain))
         throw new Error("Приглашения может отправлять только капитан");
 
-      // 1. Создаем приглашение на Java-бэкенде
+      // Сервер проверяет получателя, права капитана и ограничения состава.
       const response = await fetch(`${BASE_URL}/invitations`, {
         method: "POST",
         headers: {
@@ -32,12 +43,14 @@ export function createInvitationActions(
         },
         body: JSON.stringify({
           teamId,
-          senderId: signedInUser.id,
           recipientId,
         }),
       });
 
-      if (!response.ok) throw new Error("Не удалось отправить приглашение");
+      if (!response.ok) {
+        const error = (await response.json().catch(() => ({}))) as { message?: string };
+        throw new Error(error.message || "Не удалось отправить приглашение");
+      }
       // Уведомление получателю бэкенд создаёт сам вместе с приглашением.
       const savedInvitation = toInvitation(await response.json());
 
@@ -51,9 +64,10 @@ export function createInvitationActions(
           "Приглашение",
           "Команда",
           teamId,
-          `Приглашён игрок ${fullName(recipient)}`,
+          recipient ? `Приглашён игрок ${fullName(recipient)}` : "Игрок приглашён в команду",
         ),
       );
+      window.dispatchEvent(new Event("phygital:platform-refresh"));
     },
 
     // ОТВЕТ НА ПРИГЛАШЕНИЕ (Принять/Отклонить)
@@ -62,6 +76,8 @@ export function createInvitationActions(
       const invitation = state.invitations.find((item) => item.id === invitationId);
       if (!invitation || invitation.status !== "pending")
         throw new Error("Приглашение уже обработано");
+      if (invitation.recipientId !== signedInUser.id)
+        throw new Error("Это приглашение предназначено другому пользователю");
 
       // 1. Обновляем статус приглашения на Java (и добавляем в команду)
       const res = await fetch(`${BASE_URL}/invitations/${invitationId}/status`, {
@@ -76,7 +92,14 @@ export function createInvitationActions(
       if (!res.ok) throw new Error("Ошибка ответа на приглашение");
 
       const team = state.teams.find((item) => item.id === invitation.teamId);
-      if (!team) throw new Error("Команда не найдена");
+      const canonical =
+        response === "accepted"
+          ? await fetch(`${BASE_URL}/teams/${invitation.teamId}`, {
+              headers: { Authorization: `Bearer ${getToken()}` },
+            })
+              .then(async (result) => (result.ok ? toTeam(await result.json()) : null))
+              .catch(() => null)
+          : null;
 
       const now = new Date().toISOString(),
         accepted = response === "accepted";
@@ -85,7 +108,8 @@ export function createInvitationActions(
       await mutate((previous) => {
         const teams = accepted
           ? previous.teams.map((item) =>
-              item.id === team.id && !item.members.some((member) => member.id === signedInUser.id)
+              item.id === invitation.teamId &&
+              !item.members.some((member) => member.id === signedInUser.id)
                 ? {
                     ...item,
                     updatedAt: now,
@@ -110,24 +134,34 @@ export function createInvitationActions(
         );
 
         return withLog(
-          { ...previous, teams, invitations, notifications },
+          {
+            ...previous,
+            teams: canonical
+              ? [...teams.filter((item) => item.id !== canonical.id), canonical]
+              : teams,
+            invitations,
+            notifications,
+          },
           fullName(signedInUser),
           accepted ? "Принятие" : "Отклонение",
           "Приглашение",
           invitationId,
-          `${accepted ? "Принято" : "Отклонено"} приглашение в «${team.name}»`,
+          `${accepted ? "Принято" : "Отклонено"} приглашение в «${team?.name || "команду"}»`,
         );
       });
 
-      // 3. Перезагружаем страницу, чтобы подтянуть обновленный состав
-      if (accepted) {
-        window.location.reload();
-      }
+      window.dispatchEvent(new Event("phygital:platform-refresh"));
     },
 
     // ОТМЕНА ПРИГЛАШЕНИЯ
     cancelInvitation: async (invitationId) => {
       if (!signedInUser) throw new Error("Требуется авторизация");
+      const invitation = state.invitations.find((item) => item.id === invitationId);
+      const team = state.teams.find((item) => item.id === invitation?.teamId);
+      if (!invitation || invitation.status !== "pending")
+        throw new Error("Приглашение уже обработано");
+      if (!team?.members.some((member) => member.id === signedInUser.id && member.captain))
+        throw new Error("Отменить приглашение может только капитан");
 
       const res = await fetch(`${BASE_URL}/invitations/${invitationId}`, {
         method: "DELETE",
@@ -157,6 +191,7 @@ export function createInvitationActions(
           "Приглашение отменено капитаном",
         ),
       );
+      window.dispatchEvent(new Event("phygital:platform-refresh"));
     },
   };
 }

@@ -1,8 +1,13 @@
 export type { Tournament } from "./model/types";
 export { tournaments } from "./model/mock";
 export { tournamentStatus } from "./lib/status";
-export type { TournamentPageContent, TournamentPagesSnapshot } from "./model/page-content";
+export type {
+  TournamentPageContent,
+  TournamentPagesSnapshot,
+  TournamentSection,
+} from "./model/page-content";
 export {
+  tournamentSections,
   getTournamentPageDefaults,
   validateTournamentPage,
   isPageImageUrl,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
@@ -48,17 +48,19 @@ export function AuthModal({
   next,
   onClose,
 }: {
-  initialMode: "login" | "register";
+  initialMode: "login" | "register" | "forgot";
   next?: string;
   onClose: () => void;
 }) {
+  const { user, login, register, verifyEmail, resendCode, forgotPassword, resetPassword } =
+    useAuth();
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialMode === "forgot" ? (user?.email ?? "") : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [visible, setVisible] = useState(false);
   const [cooldown, setCooldown] = useState(0);
-  const { login, register, verifyEmail, resendCode, forgotPassword, resetPassword } = useAuth();
+  const requestLock = useRef(false);
   const { notify } = useApp();
   const router = useRouter();
 
@@ -84,7 +86,7 @@ export function AuthModal({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
+    if (requestLock.current) return;
     const data = new FormData(event.currentTarget);
     const formEmail = String(data.get("email") ?? email)
       .trim()
@@ -100,7 +102,8 @@ export function AuthModal({
     if ((mode === "login" || mode === "register" || mode === "reset") && password.length < 8) {
       return setError("Пароль должен содержать не менее 8 символов");
     }
-    if (mode === "register" && password !== confirmation) return setError("Пароли не совпадают");
+    if ((mode === "register" || mode === "reset") && password !== confirmation)
+      return setError("Пароли не совпадают");
     if (mode === "register" && data.get("privacyAccepted") !== "on") {
       return setError("Подтвердите согласие с политикой конфиденциальности");
     }
@@ -108,6 +111,7 @@ export function AuthModal({
       return setError("Код состоит из 6 цифр");
     }
 
+    requestLock.current = true;
     setBusy(true);
     try {
       if (mode === "login") {
@@ -147,12 +151,14 @@ export function AuthModal({
         setError(failure.message || "Не удалось выполнить действие");
       }
     } finally {
+      requestLock.current = false;
       setBusy(false);
     }
   };
 
   const resend = async () => {
-    if (busy || cooldown > 0 || !email) return;
+    if (requestLock.current || cooldown > 0 || !email) return;
+    requestLock.current = true;
     setBusy(true);
     setError("");
     try {
@@ -162,6 +168,7 @@ export function AuthModal({
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось отправить код");
     } finally {
+      requestLock.current = false;
       setBusy(false);
     }
   };
@@ -201,6 +208,7 @@ export function AuthModal({
                 autoComplete="email"
                 placeholder="name@example.ru"
                 value={email}
+                disabled={busy}
                 onChange={(event) => setEmail(event.target.value)}
                 required
               />
@@ -245,7 +253,7 @@ export function AuthModal({
               </span>
             </label>
           )}
-          {mode === "register" && (
+          {(mode === "register" || mode === "reset") && (
             <label>
               <span>
                 Подтвердите пароль <b className="required">*</b>
@@ -296,12 +304,12 @@ export function AuthModal({
         <p className="auth-modal-switch">
           {mode === "login" && (
             <>
-              <button type="button" onClick={() => switchMode("forgot")}>
+              <button type="button" disabled={busy} onClick={() => switchMode("forgot")}>
                 Забыли пароль?
               </button>
               <span> · </span>
               Нет аккаунта?{" "}
-              <button type="button" onClick={() => switchMode("register")}>
+              <button type="button" disabled={busy} onClick={() => switchMode("register")}>
                 Зарегистрироваться
               </button>
             </>
@@ -309,18 +317,18 @@ export function AuthModal({
           {mode === "register" && (
             <>
               Уже есть аккаунт?{" "}
-              <button type="button" onClick={() => switchMode("login")}>
+              <button type="button" disabled={busy} onClick={() => switchMode("login")}>
                 Войти
               </button>
             </>
           )}
           {mode === "verify" && (
-            <button type="button" onClick={() => switchMode("login")}>
+            <button type="button" disabled={busy} onClick={() => switchMode("login")}>
               Вернуться ко входу
             </button>
           )}
           {(mode === "forgot" || mode === "reset") && (
-            <button type="button" onClick={() => switchMode("login")}>
+            <button type="button" disabled={busy} onClick={() => switchMode("login")}>
               Вернуться ко входу
             </button>
           )}

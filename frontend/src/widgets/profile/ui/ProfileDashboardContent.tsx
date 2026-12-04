@@ -4,8 +4,8 @@ import { Button } from "@/shared/ui/Button";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { CalendarDays, LogOut, Mail, ShieldCheck, Smartphone, UsersRound } from "lucide-react";
-import { type Team } from "@/entities/team";
+import { CalendarDays, LogOut, ShieldCheck } from "lucide-react";
+import { initials, type Team } from "@/entities/team";
 import { usePlatformStore } from "@/entities/platform";
 import { useAuth } from "@/entities/user";
 import { NotificationCenter } from "@/features/respond-team-invitation";
@@ -13,6 +13,8 @@ import { useApp } from "@/shared/providers";
 
 import { EditProfileForm } from "@/features/edit-profile";
 import { ChangePasswordForm } from "@/features/change-password";
+import { ChangeEmailCard } from "@/features/change-email";
+import { useAuthModal } from "@/features/auth";
 
 export function ProfileDashboardContent({
   renderTeamDialog,
@@ -20,6 +22,7 @@ export function ProfileDashboardContent({
   renderTeamDialog: (team: Team, close: () => void) => ReactNode;
 }) {
   const { user, logout } = useAuth();
+  const { openAuth } = useAuthModal();
   const { state } = usePlatformStore();
   const { notify } = useApp();
   const router = useRouter();
@@ -69,34 +72,26 @@ export function ProfileDashboardContent({
         <div className="profile-workspace">
           {tab === "overview" && (
             <>
-              <div className="profile-kpis">
-                <article className="glass">
-                  <UsersRound />
-                  <small>Мои команды</small>
-                  <b>{user.role === "ADMIN" ? "—" : userTeams.length}</b>
-                </article>
-                <article className="glass">
+              {nearest && (
+                <div className="profile-next-event glass">
                   <CalendarDays />
-                  <small>Ближайший турнир</small>
+                  <span>Ближайший турнир</span>
                   <b>
-                    {nearest
-                      ? new Date(nearest.startAt).toLocaleDateString("ru-RU", {
-                          day: "numeric",
-                          month: "short",
-                        })
-                      : "Нет турниров"}
+                    {new Date(nearest.startAt).toLocaleDateString("ru-RU", {
+                      day: "numeric",
+                      month: "long",
+                    })}
                   </b>
-                </article>
-                <article className="glass">
-                  <ShieldCheck />
-                  <small>Статус аккаунта</small>
-                  <b>Активен</b>
-                </article>
-              </div>
+                  <Link href={`/tournaments/${encodeURIComponent(nearest.id)}`}>Подробнее</Link>
+                </div>
+              )}
               <div className="profile-overview-grid">
                 <article className="glass profile-summary">
                   <div className="section-heading">
                     <div>
+                      <span className="profile-avatar-placeholder" aria-label="Инициалы профиля">
+                        {initials(`${user.firstName} ${user.lastName}`)}
+                      </span>
                       <p className="eyebrow">ПРОФИЛЬ</p>
                       <h2>
                         {user.firstName} {user.lastName}
@@ -111,16 +106,6 @@ export function ProfileDashboardContent({
                     </Button>
                   </div>
                   <p>{user.bio || "Добавьте пару слов о себе и своих спортивных интересах."}</p>
-                  <div className="profile-contact">
-                    <span>
-                      <Mail />
-                      {user.email}
-                    </span>
-                    <span>
-                      <Smartphone />
-                      {user.phone || "Телефон не указан"}
-                    </span>
-                  </div>
                 </article>
                 <article className="glass profile-teams">
                   <p className="eyebrow">КОМАНДЫ</p>
@@ -155,10 +140,14 @@ export function ProfileDashboardContent({
             />
           )}
           {tab === "security" && (
-            <ChangePasswordForm
-              onSaved={() => setTab("overview")}
-              onCancel={() => setTab("overview")}
-            />
+            <>
+              <ChangeEmailCard />
+              <ChangePasswordForm
+                onForgotPassword={() => openAuth("forgot", "/profile")}
+                onSaved={() => setTab("overview")}
+                onCancel={() => setTab("overview")}
+              />
+            </>
           )}
         </div>
       </section>
