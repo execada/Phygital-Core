@@ -40,13 +40,7 @@ const benefits = [
   },
 ];
 
-function NearestEventCard({
-  tournament,
-  partner = false,
-}: {
-  tournament: Tournament;
-  partner?: boolean;
-}) {
+function NearestEventCard({ tournament }: { tournament: Tournament }) {
   const router = useRouter();
   return (
     <article className="nearest-card glass">
@@ -70,13 +64,7 @@ function NearestEventCard({
           <Button
             type="button"
             variant="primary"
-            onClick={() =>
-              router.push(
-                !partner
-                  ? `/tournaments/${encodeURIComponent(tournament.id)}`
-                  : "/tournaments/partners",
-              )
-            }
+            onClick={() => router.push(`/tournaments/${encodeURIComponent(tournament.id)}`)}
           >
             Подробнее
           </Button>
@@ -239,7 +227,7 @@ export function HomePageContent() {
               <p>{partners.error}</p>
             </div>
           ) : nearestPartner ? (
-            <NearestEventCard tournament={nearestPartner} partner />
+            <NearestEventCard tournament={nearestPartner} />
           ) : (
             <EmptyState title="Ближайших событий партнеров пока нет" />
           )}

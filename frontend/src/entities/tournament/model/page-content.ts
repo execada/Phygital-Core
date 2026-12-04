@@ -1,6 +1,20 @@
 import type { Tournament } from "./types";
 
+export const tournamentSections = {
+  cover: "Обложка",
+  registration: "Регистрация",
+  summary: "Основная информация",
+  telegram: "Telegram-канал",
+  about: "О турнире",
+  stages: "Как проходит турнир",
+  rules: "Правила участия",
+  teams: "Команды",
+  prize: "Приз",
+  history: "Как это было",
+} as const;
+export type TournamentSection = keyof typeof tournamentSections;
 export interface TournamentPageContent {
+  sections?: Partial<Record<TournamentSection, boolean>>;
   venue: string;
   teamSize: string;
   teamLimit: string;
@@ -24,6 +38,7 @@ export interface TournamentPagesSnapshot {
 
 export function getTournamentPageDefaults(tournament: Tournament): TournamentPageContent {
   return {
+    sections: { stages: !tournament.id.startsWith("local-partner-") },
     venue: tournament.venue?.trim() || "Площадка уточняется",
     teamSize: tournament.format?.trim() || "Уточняется",
     teamLimit: "Уточняется",
@@ -75,28 +90,29 @@ export function validateTournamentPage(value: unknown): TournamentPageContent {
   ] as const;
   if (!record(value) || textFields.some((field) => typeof value[field] !== "string"))
     throw new Error("Некорректные данные страницы турнира");
-  if (
-    ["venue", "teamSize", "teamLimit", "organizerName", "about"].some(
-      (field) => !(value[field] as string).trim(),
-    )
-  )
-    throw new Error(
-      "Заполните площадку, размер состава, количество команд, организаторов и блок «О турнире»",
-    );
-  try {
-    if (!["http:", "https:"].includes(new URL(value.organizerUrl as string).protocol))
-      throw new Error();
-  } catch {
-    throw new Error("Укажите корректную http/https-ссылку организаторов");
+  if (value.organizerUrl) {
+    try {
+      if (!["http:", "https:"].includes(new URL(value.organizerUrl as string).protocol))
+        throw new Error();
+    } catch {
+      throw new Error("Укажите корректную http/https-ссылку организаторов");
+    }
   }
   for (const field of ["disciplines", "stages", "rules"] as const) {
     if (
       !Array.isArray(value[field]) ||
-      !value[field].length ||
-      value[field].some((item: unknown) => typeof item !== "string" || !item.trim())
+      value[field].some((item: unknown) => typeof item !== "string")
     )
-      throw new Error("Заполните дисциплины, три этапа и хотя бы одно правило участия");
+      throw new Error("Некорректные данные дисциплин, этапов или правил");
   }
+  if (
+    value.sections !== undefined &&
+    (!record(value.sections) ||
+      Object.entries(value.sections).some(
+        ([key, enabled]) => !Object.hasOwn(tournamentSections, key) || typeof enabled !== "boolean",
+      ))
+  )
+    throw new Error("Некорректные настройки видимости блоков");
   if ((value.stages as unknown[]).length !== 3)
     throw new Error("В блоке «Как проходит турнир» должно быть три этапа");
   if (!isPageImageUrl(value.visualUrl as string))
@@ -118,9 +134,10 @@ export function validateTournamentPage(value: unknown): TournamentPageContent {
   );
   return {
     ...content,
-    disciplines: (value.disciplines as string[]).map((item) => item.trim()),
+    ...(record(value.sections) ? { sections: { ...value.sections } } : {}),
+    disciplines: (value.disciplines as string[]).map((item) => item.trim()).filter(Boolean),
     stages: (value.stages as string[]).map((item) => item.trim()) as [string, string, string],
-    rules: (value.rules as string[]).map((item) => item.trim()),
+    rules: (value.rules as string[]).map((item) => item.trim()).filter(Boolean),
     gallery: value.gallery.map((image) => ({ url: image.url.trim(), alt: image.alt.trim() })),
   } as TournamentPageContent;
 }

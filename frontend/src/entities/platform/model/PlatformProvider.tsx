@@ -1,8 +1,15 @@
 "use client";
-
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { type User, type authService } from "@/entities/user/@x/platform";
-import { platformService } from "../api/platformService";
 import { API_BASE_URL } from "@/shared/config";
 import {
   toAdminLog,
@@ -17,11 +24,20 @@ import {
 } from "../api/adapters";
 import { createPlatformActions } from "../api/createPlatformActions";
 import { initialState } from "./initialState";
-import { type PlatformActions } from "./types";
-
+import { type PlatformActions, type PlatformState } from "./types";
 const PlatformContext = createContext<PlatformActions | null>(null);
 const PlatformLoadingContext = createContext(true);
-
+const emptyState: PlatformState = {
+  ...initialState,
+  users: [],
+  teams: [],
+  tournaments: [],
+  invitations: [],
+  notifications: [],
+  tournamentApplications: [],
+  feedback: [],
+  logs: [],
+};
 export function PlatformProvider({
   children,
   actor: signedInUser,
@@ -31,124 +47,173 @@ export function PlatformProvider({
   actor: User | null;
   accountService: typeof authService;
 }) {
-  const [state, setState] = useState(initialState);
-  const [storageError, setStorageError] = useState("");
-  const [loading, setLoading] = useState(true);
-
+  const [state, setState] = useState(emptyState),
+    [storageError, setStorageError] = useState(""),
+    [loading, setLoading] = useState(true);
+  const live = useRef<PlatformState>(emptyState),
+    revision = useRef(0),
+    actorId = useRef(signedInUser?.id);
   useEffect(() => {
-    let active = true;
-
+    actorId.current = signedInUser?.id;
+    let active = true,
+      fetching = false,
+      refreshQueued = false;
+    // Server-backed data stays in memory; legacy browser snapshots cannot resurrect notifications.
+    live.current = {
+      ...emptyState,
+      teams: live.current.teams,
+      tournaments: live.current.tournaments,
+    };
+    revision.current++;
+    setState(live.current);
+    setLoading(true);
     const refresh = async () => {
-      if (active) setLoading(true);
+      if (!active) return;
+      if (fetching) {
+        refreshQueued = true;
+        return;
+      }
+      fetching = true;
+      const version = revision.current;
       const token = localStorage.getItem("jwt_token");
-
-      // Все списки API отдаёт конвертом {items, meta}; null — запрос не удался.
-      const loadList = async (path: string, withAuth = false): Promise<unknown[] | null> => {
+      const loadList = async (path: string, auth = false): Promise<unknown[] | null> => {
         try {
-          const res = await fetch(`${API_BASE_URL}${path}`, {
-            headers: withAuth && token ? { Authorization: `Bearer ${token}` } : undefined,
-          });
-          if (!res.ok) return null;
-          return unwrapItems(await res.json());
-        } catch (error) {
-          console.error(`Ошибка загрузки ${path}:`, error);
+          const items: unknown[] = [];
+          for (let page = 1; page <= 20; page++) {
+            const response = await fetch(
+              `${API_BASE_URL}${path}${path.includes("?") ? "&" : "?"}page=${page}&limit=100`,
+              { headers: auth && token ? { Authorization: `Bearer ${token}` } : undefined },
+            );
+            if (!response.ok) return null;
+            const body = (await response.json()) as {
+              items?: unknown[];
+              meta?: { total?: number };
+            };
+            const batch = unwrapItems(body);
+            items.push(...batch);
+            if (
+              !batch.length ||
+              (typeof body?.meta?.total === "number"
+                ? items.length >= body.meta.total
+                : batch.length < 100)
+            )
+              break;
+          }
+          return items;
+        } catch {
           return null;
         }
       };
-
-      const [teamsRaw, tournamentsRaw, invitationsRaw, notificationsRaw, applicationsRaw] =
-        await Promise.all([
-          loadList("/teams"),
-          loadList("/tournaments"),
-          token ? loadList("/invitations", true) : null,
-          token ? loadList("/notifications", true) : null,
-          token ? loadList("/tournament-applications", true) : null,
-        ]);
-
-      // Админские списки доступны только администратору, обычному пользователю бэкенд вернёт 403.
-      const canLoadAdminData = signedInUser?.role === "ADMIN" && Boolean(token);
-      const [usersRaw, feedbackRaw, logsRaw] = canLoadAdminData
-        ? await Promise.all([
-            loadList("/admin/users", true),
-            loadList("/admin/feedback", true),
-            loadList("/admin/logs", true),
-          ])
-        : [null, null, null];
-
       try {
-        const saved = await platformService.getState(initialState);
-        if (active) {
-          setState({
-            ...saved,
-            teams: (teamsRaw ?? []).map(toTeam),
-            tournaments: (tournamentsRaw ?? []).map(toTournament),
-            invitations: (invitationsRaw ?? []).map(toInvitation),
-            notifications: (notificationsRaw ?? []).map(toNotification),
-            tournamentApplications: (applicationsRaw ?? []).map(toApplication),
-            users: (usersRaw ?? []).map(toUser),
-            feedback: (feedbackRaw ?? []).map(toFeedback),
-            logs: (logsRaw ?? []).map(toAdminLog),
-          });
-          setStorageError("");
-        }
-      } catch {
-        if (active) {
-          setStorageError(
-            "Не удалось загрузить локальные данные. Проверьте доступ к хранилищу и перезагрузите страницу.",
-          );
-        }
+        const [teams, tournaments, incoming, outgoing, notifications, applications] =
+          await Promise.all([
+            loadList("/teams"),
+            loadList("/tournaments"),
+            token
+              ? loadList(
+                  signedInUser?.role === "ADMIN"
+                    ? "/admin/invitations"
+                    : "/invitations?box=incoming",
+                  true,
+                )
+              : Promise.resolve([]),
+            token && signedInUser?.role !== "ADMIN"
+              ? loadList("/invitations?box=outgoing", true)
+              : Promise.resolve([]),
+            token ? loadList("/notifications", true) : Promise.resolve([]),
+            token ? loadList("/tournament-applications", true) : Promise.resolve([]),
+          ]);
+        const [users, feedback, logs] =
+          signedInUser?.role === "ADMIN" && token
+            ? await Promise.all([
+                loadList("/admin/users", true),
+                loadList("/admin/feedback", true),
+                loadList("/admin/logs", true),
+              ])
+            : [[], [], []];
+        if (!active || version !== revision.current) return;
+        const previous = live.current;
+        const invitations =
+          incoming !== null && outgoing !== null
+            ? [
+                ...new Map(
+                  [...incoming, ...outgoing].map((raw) => {
+                    const item = toInvitation(raw);
+                    return [item.id, item] as const;
+                  }),
+                ).values(),
+              ]
+            : previous.invitations;
+        const next: PlatformState = {
+          ...previous,
+          teams: teams === null ? previous.teams : teams.map(toTeam),
+          tournaments: tournaments === null ? previous.tournaments : tournaments.map(toTournament),
+          invitations,
+          notifications:
+            notifications === null ? previous.notifications : notifications.map(toNotification),
+          tournamentApplications:
+            applications === null
+              ? previous.tournamentApplications
+              : applications.map(toApplication),
+          users: users === null ? previous.users : users.map(toUser),
+          feedback: feedback === null ? previous.feedback : feedback.map(toFeedback),
+          logs: logs === null ? previous.logs : logs.map(toAdminLog),
+        };
+        live.current = next;
+        setState(next);
+        setStorageError(
+          teams === null || tournaments === null || notifications === null
+            ? "Не все данные удалось обновить. Повторим при возвращении на страницу."
+            : "",
+        );
       } finally {
-        if (active) setLoading(false);
+        fetching = false;
+        if (active) {
+          setLoading(false);
+          if (refreshQueued) {
+            refreshQueued = false;
+            void refresh();
+          }
+        }
       }
     };
-
-    const handleRefresh = () => {
-      void refresh();
+    const refreshVisible = () => {
+      if (document.visibilityState !== "hidden") void refresh();
     };
-
-    const unsubscribe = platformService.subscribe(handleRefresh);
-    handleRefresh();
-
+    void refresh();
+    const timer = setInterval(refreshVisible, 20000);
+    window.addEventListener("focus", refreshVisible);
+    window.addEventListener("phygital:platform-refresh", refreshVisible);
     return () => {
       active = false;
-      unsubscribe();
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshVisible);
+      window.removeEventListener("phygital:platform-refresh", refreshVisible);
     };
-  }, [signedInUser?.role]);
-
-  useEffect(() => {
-    const sync = (event: Event) => {
-      const detail = (event as CustomEvent<User>).detail;
-      if (!detail?.id) return;
-      void platformService
-        .updateState((previous) => {
-          const exists = previous.users.some((item) => item.id === detail.id);
-          const users = exists
-            ? previous.users.map((item) => (item.id === detail.id ? { ...item, ...detail } : item))
-            : [...previous.users, { ...detail, createdAt: new Date().toISOString() }];
-          return { ...previous, users };
-        }, initialState)
-        .then(setState)
-        .catch(() => setStorageError("Не удалось сохранить данные пользователя"));
-    };
-    window.addEventListener("phygital:user-sync", sync);
-    return () => window.removeEventListener("phygital:user-sync", sync);
-  }, []);
-
+  }, [signedInUser?.id, signedInUser?.role]);
+  const mutate = useCallback(
+    async (change: (previous: PlatformState) => PlatformState) => {
+      if (actorId.current !== signedInUser?.id) return;
+      const next = change(live.current);
+      revision.current++;
+      live.current = next;
+      setState(next);
+    },
+    [signedInUser?.id],
+  );
   const actions = useMemo(
     () =>
       createPlatformActions(
         state,
         signedInUser,
         accountService,
-        async (change) => {
-          const next = await platformService.updateState(change, initialState);
-          setState(next);
-        },
+        // The factory only stores this callback; mutations run in event handlers, never in render.
+        // eslint-disable-next-line react-hooks/refs
+        mutate,
         setStorageError,
       ),
-    [state, signedInUser, accountService],
+    [state, signedInUser, accountService, mutate],
   );
-
   return (
     <PlatformLoadingContext.Provider value={loading}>
       <PlatformContext.Provider value={actions}>
@@ -162,8 +227,6 @@ export function PlatformProvider({
     </PlatformLoadingContext.Provider>
   );
 }
-
-// App-level features may decorate actions without changing their API implementation.
 export function PlatformActionsProvider({
   value,
   children,
@@ -173,11 +236,9 @@ export function PlatformActionsProvider({
 }) {
   return <PlatformContext.Provider value={value}>{children}</PlatformContext.Provider>;
 }
-
 export function usePlatformLoading() {
   return useContext(PlatformLoadingContext);
 }
-
 export function usePlatformStore() {
   const value = useContext(PlatformContext);
   if (!value) throw new Error("usePlatformStore requires PlatformProvider");

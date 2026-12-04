@@ -20,6 +20,7 @@ let readError: Error | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 
 function freezePage(content: TournamentPageContent) {
+  if (content.sections) Object.freeze(content.sections);
   Object.freeze(content.disciplines);
   Object.freeze(content.stages);
   Object.freeze(content.rules);
@@ -44,8 +45,7 @@ export function getTournamentPagesSnapshot(): TournamentPagesSnapshot {
       throw new Error("Некорректный формат локальных страниц турниров");
     const pages: Record<string, TournamentPageContent> = Object.create(null);
     for (const [id, content] of Object.entries(document.pages)) {
-      if (!id || id.startsWith("local-partner-"))
-        throw new Error("Некорректный ID фиджитал-турнира");
+      if (!id) throw new Error("Некорректный ID турнира");
       pages[id] = freezePage(validateTournamentPage(content));
     }
     rawCache = raw;
@@ -84,8 +84,7 @@ type Actor = { id: string; role: string } | null;
 function requireAdmin(actor: Actor, id: string) {
   if (actor?.role !== "ADMIN" || !actor.id)
     throw new Error("Редактировать страницу турнира может только администратор");
-  if (!id.trim() || id.startsWith("local-partner-"))
-    throw new Error("Шаблон страницы доступен только для фиджитал-турниров");
+  if (!id.trim()) throw new Error("Укажите ID турнира");
 }
 
 function mutate(

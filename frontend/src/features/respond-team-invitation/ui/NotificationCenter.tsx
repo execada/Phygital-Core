@@ -1,37 +1,50 @@
 "use client";
-
-import { Button } from "@/shared/ui/Button";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Bell, Check, X } from "lucide-react";
 import { usePlatformStore } from "@/entities/platform";
 import { useAuth } from "@/entities/user";
 import { useApp } from "@/shared/providers";
-
+import { Button } from "@/shared/ui/Button";
+import { Modal } from "@/shared/ui/Modal";
 export function NotificationCenter() {
-  const { user } = useAuth();
-  const store = usePlatformStore();
-  const { notify } = useApp();
+  const { user } = useAuth(),
+    store = usePlatformStore(),
+    { notify } = useApp();
   const [open, setOpen] = useState(false),
-    [busy, setBusy] = useState("");
+    [busy, setBusy] = useState(""),
+    [error, setError] = useState("");
+  const lock = useRef(false);
   if (!user) return null;
   const items = store.state.notifications
     .filter((item) => item.userId === user.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const unread = items.filter((item) => !item.read).length;
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    if (next && unread) store.markNotificationsRead();
+  const markRead = async () => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy("read");
+    setError("");
+    try {
+      await store.markNotificationsRead();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось отметить уведомления");
+    } finally {
+      lock.current = false;
+      setBusy("");
+    }
   };
   const respond = async (id: string, response: "accepted" | "declined") => {
-    if (busy) return;
+    if (lock.current) return;
+    lock.current = true;
     setBusy(id);
+    setError("");
     try {
       await store.respondInvitation(id, response);
       notify(response === "accepted" ? "Вы присоединились к команде" : "Приглашение отклонено");
     } catch (reason) {
-      notify(reason instanceof Error ? reason.message : "Не удалось обработать приглашение");
+      setError(reason instanceof Error ? reason.message : "Не удалось обработать приглашение");
     } finally {
+      lock.current = false;
       setBusy("");
     }
   };
@@ -39,25 +52,38 @@ export function NotificationCenter() {
     <div className="notification-center">
       <button
         className="notification-bell"
-        onClick={toggle}
         aria-expanded={open}
         aria-label={`Уведомления${unread ? `: ${unread} непрочитанных` : ""}`}
+        onClick={() => {
+          setOpen(true);
+          if (unread) void markRead();
+        }}
       >
         <Bell />
-        {unread > 0 && <span>{unread > 9 ? "9+" : unread}</span>}
+        {unread > 0 && <span>{unread > 99 ? "99+" : unread}</span>}
       </button>
       {open && (
-        <section className="notification-popup glass" aria-label="Уведомления">
-          <header>
-            <div>
-              <p className="eyebrow">ЛИЧНЫЙ ЦЕНТР</p>
-              <h2>Уведомления</h2>
-            </div>
-            <button onClick={() => setOpen(false)} aria-label="Закрыть">
-              <X />
-            </button>
-          </header>
-          {items.length === 0 ? (
+        <Modal
+          title="Уведомления"
+          onClose={() => setOpen(false)}
+          busy={Boolean(busy)}
+          className="notification-center-modal"
+        >
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          {unread > 0 && (
+            <Button
+              disabled={Boolean(busy)}
+              loading={busy === "read"}
+              onClick={() => void markRead()}
+            >
+              Отметить прочитанными
+            </Button>
+          )}
+          {!items.length ? (
             <div className="notification-empty">
               <Bell />
               <b>Пока тихо</b>
@@ -65,33 +91,35 @@ export function NotificationCenter() {
             </div>
           ) : (
             <div className="notification-list">
-              {items.slice(0, 12).map((item) => {
-                const invitation = item.invitationId
-                  ? store.state.invitations.find((entry) => entry.id === item.invitationId)
-                  : undefined;
+              {items.map((item) => {
+                const invitation = store.state.invitations.find(
+                  (entry) => entry.id === item.invitationId,
+                );
                 const actionable =
-                  item.type === "team_invitation" && invitation?.status === "pending";
+                  invitation?.status === "pending" && invitation.recipientId === user.id;
                 return (
                   <article className={!item.read ? "unread" : ""} key={item.id}>
                     <div>
-                      <b>{item.title}</b>
-                      <time>{new Date(item.createdAt).toLocaleString("ru-RU")}</time>
+                      <b>{item.title || "Уведомление"}</b>
+                      {Number.isFinite(Date.parse(item.createdAt)) && (
+                        <time dateTime={item.createdAt}>
+                          {new Date(item.createdAt).toLocaleString("ru-RU")}
+                        </time>
+                      )}
                     </div>
-                    <p>{item.message}</p>
+                    <p>{item.message || "Дополнительная информация отсутствует."}</p>
                     {actionable && (
                       <div className="notification-actions">
                         <Button
                           variant="primary"
-                          className="primary"
                           disabled={Boolean(busy)}
+                          loading={busy === invitation.id}
                           onClick={() => void respond(invitation.id, "accepted")}
                         >
                           <Check />
-                          {busy === invitation.id ? "Обработка…" : "Принять"}
+                          Принять
                         </Button>
                         <Button
-                          variant="secondary"
-                          className="secondary"
                           disabled={Boolean(busy)}
                           onClick={() => void respond(invitation.id, "declined")}
                         >
@@ -100,12 +128,23 @@ export function NotificationCenter() {
                         </Button>
                       </div>
                     )}
+                    {item.invitationId && !actionable && (
+                      <small>
+                        {invitation?.status === "accepted"
+                          ? "Приглашение принято"
+                          : invitation?.status === "declined"
+                            ? "Приглашение отклонено"
+                            : invitation?.status === "cancelled"
+                              ? "Приглашение отменено"
+                              : "Приглашение недоступно или уже обработано"}
+                      </small>
+                    )}
                   </article>
                 );
               })}
             </div>
           )}
-        </section>
+        </Modal>
       )}
     </div>
   );

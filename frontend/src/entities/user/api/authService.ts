@@ -103,6 +103,10 @@ export const authService = {
     if (!response.ok) await fail(response, "Не удалось сменить пароль");
   },
 
+  clearSession(): void {
+    removeToken();
+  },
+
   async getCurrentUser(): Promise<AuthUser | null> {
     const token = getToken();
     if (!token) return null;

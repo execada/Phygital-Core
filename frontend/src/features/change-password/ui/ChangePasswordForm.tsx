@@ -1,5 +1,5 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/entities/user";
 import { useApp } from "@/shared/providers";
 import { Button } from "@/shared/ui/Button";
@@ -8,17 +8,20 @@ import { Button } from "@/shared/ui/Button";
 export function ChangePasswordForm({
   onSaved,
   onCancel,
+  onForgotPassword,
 }: {
   onSaved: () => void;
   onCancel: () => void;
+  onForgotPassword: () => void;
 }) {
   const { user, changePassword } = useAuth();
   const { notify } = useApp();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const lock = useRef(false);
   const savePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
+    if (lock.current) return;
     const formElement = event.currentTarget,
       data = new FormData(formElement),
       current = String(data.get("current") || ""),
@@ -33,6 +36,7 @@ export function ChangePasswordForm({
       setError("Пароли не совпадают");
       return;
     }
+    lock.current = true;
     setBusy(true);
     try {
       await changePassword(current, next);
@@ -42,6 +46,7 @@ export function ChangePasswordForm({
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось изменить пароль");
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   };
@@ -55,6 +60,14 @@ export function ChangePasswordForm({
         Текущий пароль
         <input name="current" type="password" autoComplete="current-password" required />
       </label>
+      <button
+        type="button"
+        className="text-button password-recovery-link"
+        onClick={onForgotPassword}
+        disabled={busy}
+      >
+        Забыли пароль?
+      </button>
       <div className="form-split">
         <label>
           Новый пароль
@@ -65,9 +78,19 @@ export function ChangePasswordForm({
           <input name="repeat" type="password" minLength={8} required />
         </label>
       </div>
-      {error && <p className="form-error">{error}</p>}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="form-actions">
-        <Button variant="secondary" type="button" className="secondary" onClick={() => onCancel()}>
+        <Button
+          variant="secondary"
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={() => onCancel()}
+        >
           Отмена
         </Button>
         <Button variant="primary" className="primary" loading={busy}>

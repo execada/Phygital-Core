@@ -72,6 +72,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       async resetPassword(email, code, newPassword) {
         await authService.resetPassword(email, code, newPassword);
+        // Resetting this account's password revokes its tokens on the server.
+        if (user?.email.toLowerCase() === email.trim().toLowerCase()) {
+          authService.clearSession();
+          setUser(null);
+          setStatus("guest");
+        }
       },
       async logout() {
         await authService.logout();

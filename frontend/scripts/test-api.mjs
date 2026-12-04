@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const outputDirectory = path.resolve("node_modules/.cache");
@@ -52,8 +53,9 @@ globalThis.fetch = async (url, init = {}) => {
 const lastCall = () => calls[calls.length - 1];
 const bodyOf = (call) => JSON.parse(String(call.init.body ?? "{}"));
 
-const api = await import(`${outfile}?v=${Date.now()}`);
-const { feedbackService, authService, toTeam, toTournament, toUser, unwrapItems, API_BASE_URL } = api;
+const api = await import(`${pathToFileURL(outfile).href}?v=${Date.now()}`);
+const { feedbackService, authService, toTeam, toTournament, toUser, unwrapItems, API_BASE_URL } =
+  api;
 
 let assertions = 0;
 const check = (actual, expected) => {
@@ -123,7 +125,9 @@ const signed = await authService.login("user@example.ru", "password123");
 check(signed.id, "1");
 check(storage.get("jwt_token"), "jwt-1");
 
-route("POST", "/auth/register", () => json({ user: { id: "2", email: "new@example.ru" }, requiresVerification: true }, 201));
+route("POST", "/auth/register", () =>
+  json({ user: { id: "2", email: "new@example.ru" }, requiresVerification: true }, 201),
+);
 storage.delete("jwt_token");
 const registered = await authService.register({
   firstName: "Новый",
@@ -156,5 +160,30 @@ route("POST", "/auth/change-password", () => json({ token: "jwt-3" }));
 storage.set("jwt_token", "jwt-2");
 await authService.changePassword("2", "old-password", "new-password");
 check(storage.get("jwt_token"), "jwt-3");
+
+// Восстановление пароля использует код из письма и сохраняет ошибки сервера.
+route("POST", "/auth/forgot-password", () => json({ status: "ok" }));
+await authService.forgotPassword("user@example.ru");
+check(bodyOf(lastCall()), { email: "user@example.ru" });
+route("POST", "/auth/resend-code", () => json({ status: "ok" }));
+await authService.resendCode("user@example.ru", "reset_password");
+check(bodyOf(lastCall()), { email: "user@example.ru", purpose: "reset_password" });
+route("POST", "/auth/reset-password", () =>
+  json({ message: "Неверный или истёкший код", code: "INVALID_CODE" }, 400),
+);
+await rejects(
+  () => authService.resetPassword("user@example.ru", "000000", "new-password"),
+  /Неверный или истёкший код/,
+);
+check(storage.get("jwt_token"), "jwt-3");
+route("POST", "/auth/reset-password", () => json({ status: "ok" }));
+await authService.resetPassword("user@example.ru", "123456", "new-password");
+check(bodyOf(lastCall()), {
+  email: "user@example.ru",
+  code: "123456",
+  newPassword: "new-password",
+});
+authService.clearSession();
+check(storage.has("jwt_token"), false);
 
 console.log(`PASS: ${assertions} assertions, ${calls.length} fetch calls`);

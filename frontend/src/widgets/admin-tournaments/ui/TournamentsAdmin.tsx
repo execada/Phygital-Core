@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@/shared/ui/Button";
-import Link from "next/link";
 import { useState } from "react";
 import { Eye, FileText, PenLine, Plus, Trash2 } from "lucide-react";
 import {
@@ -13,11 +12,7 @@ import {
   useTournamentPages,
   getTournamentPageDefaults,
   tournamentPageService,
-  type PartnerActor,
-  type TournamentPageContent,
 } from "@/entities/tournament";
-import type { Team } from "@/entities/team";
-import type { TournamentApplication } from "@/entities/tournament-application";
 import { useAuth } from "@/entities/user";
 import { usePlatformStore, type TournamentDraft } from "@/entities/platform";
 import { AdminPageHeader } from "@/shared/ui/SectionHeader";
@@ -31,25 +26,6 @@ import { Confirm } from "@/shared/ui/ConfirmDialog";
 import { AdminFilters } from "@/features/filter-admin-data";
 import { TournamentForm } from "@/features/manage-tournament";
 import { TournamentPageEditor } from "@/features/edit-tournament-page";
-export interface TournamentsAdminSandbox {
-  store: {
-    state: { tournaments: Tournament[]; teams: Team[] };
-    createTournament: (draft: TournamentDraft) => Promise<unknown>;
-    updateTournament: (id: string, patch: Partial<Tournament>) => Promise<unknown>;
-    deleteTournament: (id: string) => Promise<unknown>;
-  };
-  user: PartnerActor;
-  local: { tournaments: Tournament[]; applications: TournamentApplication[]; error: string | null };
-  pageContent: { pages: Record<string, TournamentPageContent>; error: string | null };
-  partnerService: Pick<
-    typeof partnerTournamentService,
-    "createTournament" | "updateTournament" | "deleteTournament"
-  >;
-  savePage: (id: string, content: TournamentPageContent) => Promise<void>;
-  saveVenue: (id: string, venue: string) => Promise<void>;
-  previewHref?: (id: string) => string;
-}
-
 const editorDateTime = (value: string | null | undefined, end = false) =>
   value ? `${value.slice(0, 10)}T${value.slice(11, 16) || (end ? "23:59" : "00:00")}` : "";
 
@@ -66,22 +42,16 @@ function hasCoreChanges(draft: TournamentDraft, current: Tournament) {
   ].some(([next, previous]) => next !== previous);
 }
 
-export function TournamentsAdmin({ sandbox }: { sandbox?: TournamentsAdminSandbox } = {}) {
-  const realStore = usePlatformStore();
+export function TournamentsAdmin() {
+  const store = usePlatformStore();
   const { busy, error, run } = useAction();
-  const auth = useAuth();
-  const realLocal = usePartnerTournaments();
-  const realPageContent = useTournamentPages();
-  const store = sandbox ? sandbox.store : realStore;
-  const user = sandbox ? sandbox.user : auth.user;
-  const local = sandbox ? sandbox.local : realLocal;
-  const pageContent = sandbox ? sandbox.pageContent : realPageContent;
-  const partnerService = sandbox ? sandbox.partnerService : partnerTournamentService;
+  const { user } = useAuth();
+  const local = usePartnerTournaments();
+  const pageContent = useTournamentPages();
+  const partnerService = partnerTournamentService;
   const tournaments = [...store.state.tournaments, ...local.tournaments];
   const venueFor = (tournament: Tournament) =>
-    isPartnerTournamentId(tournament.id)
-      ? tournament.venue.trim() || "Площадка уточняется"
-      : (pageContent.pages[tournament.id]?.venue ?? getTournamentPageDefaults(tournament).venue);
+    pageContent.pages[tournament.id]?.venue ?? getTournamentPageDefaults(tournament).venue;
   const [search, setSearch] = useState(""),
     [city, setCity] = useState("ALL"),
     [date, setDate] = useState(""),
@@ -101,7 +71,7 @@ export function TournamentsAdmin({ sandbox }: { sandbox?: TournamentsAdminSandbo
     <>
       <AdminPageHeader
         title="ТУРНИРЫ"
-        description="Создание и редактирование турниров; статус рассчитывается по датам. После создания ФИДЖИТАЛ-турнира откройте его и выберите «Страница турнира» для настройки блоков."
+        description="Создание и редактирование турниров; статус рассчитывается по датам. После создания турнира откройте его и выберите «Страница турнира» для настройки блоков."
         actions={
           <GlowButton onClick={() => setCreate(true)}>
             <Plus /> Создать турнир
@@ -183,7 +153,6 @@ export function TournamentsAdmin({ sandbox }: { sandbox?: TournamentsAdminSandbo
           tournament={pageEditing}
           content={pageContent.pages[pageEditing.id]}
           teams={store.state.teams}
-          savePage={sandbox ? (content) => sandbox.savePage(pageEditing.id, content) : undefined}
           close={() => setPageEditing(null)}
         />
       )}
@@ -234,14 +203,15 @@ export function TournamentsAdmin({ sandbox }: { sandbox?: TournamentsAdminSandbo
                       coreSaved = true;
                     }
                     if (venueChanged) {
-                      if (sandbox) await sandbox.saveVenue(current.id, normalizedVenue);
-                      else if (isPartnerTournamentId(current.id))
+                      if (isPartnerTournamentId(current.id)) {
                         await partnerTournamentService.updateVenue(
                           current.id,
                           normalizedVenue,
                           user,
                         );
-                      else await tournamentPageService.saveVenue(current, normalizedVenue, user);
+                        if (pageContent.pages[current.id])
+                          await tournamentPageService.saveVenue(current, normalizedVenue, user);
+                      } else await tournamentPageService.saveVenue(current, normalizedVenue, user);
                     }
                   } catch (reason) {
                     if (coreSaved && venueChanged)
@@ -278,11 +248,6 @@ export function TournamentsAdmin({ sandbox }: { sandbox?: TournamentsAdminSandbo
             {new Date(selected.startAt).toLocaleString("ru-RU")}
             {selected.endAt ? ` — ${new Date(selected.endAt).toLocaleString("ru-RU")}` : ""}
           </p>
-          {sandbox?.previewHref && !isPartnerTournamentId(selected.id) && (
-            <Link className="pc-button secondary" href={sandbox.previewHref(selected.id)}>
-              Посмотреть демо-страницу
-            </Link>
-          )}
           <GlowButton
             onClick={() => {
               setEditing(selected);
@@ -291,16 +256,14 @@ export function TournamentsAdmin({ sandbox }: { sandbox?: TournamentsAdminSandbo
           >
             <PenLine /> Редактировать
           </GlowButton>
-          {!isPartnerTournamentId(selected.id) && (
-            <Button
-              onClick={() => {
-                setPageEditing(selected);
-                setSelected(null);
-              }}
-            >
-              <FileText /> Страница турнира
-            </Button>
-          )}
+          <Button
+            onClick={() => {
+              setPageEditing(selected);
+              setSelected(null);
+            }}
+          >
+            <FileText /> Страница турнира
+          </Button>
           <Button variant="danger" className="danger" onClick={() => setConfirm(true)}>
             <Trash2 /> Удалить турнир
           </Button>

@@ -1173,3 +1173,100 @@ body {
     translate: none;
   }
 }
+
+.profile-avatar-placeholder {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 1px solid #c17bec80;
+  background: linear-gradient(135deg, #682a8c70, #241236);
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: #f2d8ff;
+  margin-bottom: 18px;
+}
+.profile-next-event {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 14px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.profile-next-event svg {
+  width: 22px;
+  color: #d595ff;
+}
+.profile-next-event a {
+  margin-left: auto;
+  color: #dfb3f6;
+  text-decoration: underline;
+}
+.profile-email-settings {
+  margin-bottom: 18px;
+}
+.password-recovery-link {
+  display: block;
+  margin: -4px 0 20px;
+  color: #d5a4f5;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.email-change-fields {
+  display: grid;
+  gap: 20px;
+}
+.email-change-fields label {
+  display: grid;
+  gap: 8px;
+}
+.email-change-notice {
+  padding: 14px 16px;
+  border: 1px solid #b475d44d;
+  background: #51207326;
+  border-radius: 12px;
+  color: #cfbedb;
+  line-height: 1.6;
+}
+.profile-form label > small {
+  font-size: 0.875rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+.notification-center-modal .notification-list {
+  max-height: 60dvh;
+  overflow-y: auto;
+  margin-top: 16px;
+}
+.notification-center-modal .notification-list article {
+  padding: 16px 0;
+  border-bottom: 1px solid #ad60d233;
+}
+.notification-center-modal .notification-list article > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.notification-center-modal time,
+.notification-center-modal small {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.notification-center-modal .unread {
+  border-left: 3px solid #c36afa;
+  padding-left: 12px;
+}
+.notification-center-modal .notification-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.notification-center-modal p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}

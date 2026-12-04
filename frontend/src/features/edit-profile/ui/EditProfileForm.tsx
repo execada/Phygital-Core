@@ -21,7 +21,6 @@ export function EditProfileForm({
     firstName: user?.firstName ?? "",
     lastName: user?.lastName ?? "",
     phone: user?.phone ?? "",
-    telegram: user?.telegram ?? "",
     birthDate: user?.birthDate ?? "",
     bio: user?.bio ?? "",
   }));
@@ -65,26 +64,14 @@ export function EditProfileForm({
         </label>
       </div>
       <label>
-        Email
-        <input value={user.email} disabled />
-        <small>Email используется для входа.</small>
+        Телефон <small>(не будет отражаться в профиле)</small>
+        <input
+          type="tel"
+          autoComplete="tel"
+          value={form.phone}
+          onChange={(event) => setForm({ ...form, phone: event.target.value })}
+        />
       </label>
-      <div className="form-split">
-        <label>
-          Телефон
-          <input
-            value={form.phone}
-            onChange={(event) => setForm({ ...form, phone: event.target.value })}
-          />
-        </label>
-        <label>
-          Telegram
-          <input
-            value={form.telegram}
-            onChange={(event) => setForm({ ...form, telegram: event.target.value })}
-          />
-        </label>
-      </div>
       <label>
         Дата рождения
         <input
