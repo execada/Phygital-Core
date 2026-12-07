@@ -1,0 +1,16 @@
+# The workflow supplies the dist directory from the tested frontend build.
+FROM node:24-bookworm-slim
+WORKDIR /app
+RUN npm install --no-audit --no-fund --save-exact wrangler@4.92.0 \
+    && npm cache clean --force \
+    && install -d -o node -g node /run/phygital
+COPY dist/ ./dist/
+ENV CLOUDFLARE_CF_FETCH_ENABLED=false \
+    WRANGLER_SEND_METRICS=false \
+    WRANGLER_WRITE_LOGS=false \
+    WRANGLER_LOG_PATH=/run/phygital/logs \
+    WRANGLER_REGISTRY_PATH=/run/phygital/registry \
+    MINIFLARE_REGISTRY_PATH=/run/phygital/miniflare
+USER node
+EXPOSE 3000
+CMD ["node", "node_modules/wrangler/bin/wrangler.js", "dev", "--config", "dist/server/wrangler.json", "--local", "--persist-to", "/run/phygital/state", "--ip", "0.0.0.0", "--port", "3000", "--inspector-port", "0"]

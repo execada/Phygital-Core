@@ -1,9 +1,15 @@
-name: CI
+name: CI/CD
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish this main commit to production after CI passes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,7 +50,7 @@ jobs:
       - name: Test (unit + integration)
         run: go test ./... -count=1
       - name: Build
-        run: CGO_ENABLED=0 go build -trimpath -o /tmp/phygital-api ./cmd/api
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/phygital-api ./cmd/api
       - name: Validate deployment and Docker Compose
         env:
           JWT_SECRET: ci-only-not-a-production-secret-123456
@@ -55,6 +61,19 @@ jobs:
           for script in deploy/*.sh; do bash -n "$script"; done
           docker compose config --quiet
           bash scripts/test-deploy-readiness.sh
+          bash scripts/test-publish-release.sh
+      - name: Stage API files
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+        run: |
+          mkdir -p "$RUNNER_TEMP/phygital-api-release"
+          cp /tmp/phygital-api docker-compose.yml Dockerfile.runtime deploy/publish-release.sh "$RUNNER_TEMP/phygital-api-release/"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+        with:
+          name: phygital-api-release
+          path: ${{ runner.temp }}/phygital-api-release/
+          if-no-files-found: error
+          retention-days: 3
 
   frontend:
     runs-on: ubuntu-latest
@@ -76,59 +95,81 @@ jobs:
       - run: npm run test:api
       - run: npm run test:flows
       - run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.PRODUCTION_API_ORIGIN || 'https://api.80.71.226.126.nip.io' }}/api/v1
+      - name: Build and smoke-test the frontend image
+        env:
+          SAVE_IMAGE: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy }}
+        run: bash scripts/package-deploy.sh "$GITHUB_SHA" "$RUNNER_TEMP/phygital-frontend-release"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+        with:
+          name: phygital-frontend-release
+          path: ${{ runner.temp }}/phygital-frontend-release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
     needs: [build, frontend]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     environment: production
     concurrency:
       group: phygital-backend-production
       cancel-in-progress: false
-    defaults:
-      run:
-        working-directory: backend
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with:
-          persist-credentials: false
-      - uses: actions/setup-go@v6
+          name: phygital-api-release
+          path: release
+      - uses: actions/download-artifact@v5
         with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - name: Build linux/amd64
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o phygital-api ./cmd/api
-      - name: Configure SSH
+          name: phygital-frontend-release
+          path: release
+      - name: Upload and publish API and frontend
+        working-directory: release
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
-        run: |
-          umask 077
-          mkdir -p ~/.ssh
-          test -n "$SSH_KEY" || { echo 'SSH_KEY is not configured' >&2; exit 1; }
-          test -n "$SSH_KNOWN_HOSTS" || { echo 'SSH_KNOWN_HOSTS is not configured' >&2; exit 1; }
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-      - name: Upload and start release
-        env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
-        run: |
-          test -n "$SSH_HOST" && test -n "$SSH_USER" || { echo 'Missing SSH_HOST or SSH_USER' >&2; exit 1; }
-          target="$SSH_USER@$SSH_HOST"
-          opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10)
-          ssh "${opts[@]}" -p "$SSH_PORT" -- "$target" 'test -s /opt/phygital/.env && mkdir -p /opt/phygital/deploy'
-          scp "${opts[@]}" -P "$SSH_PORT" -q -- phygital-api docker-compose.yml Dockerfile.runtime "$target:/opt/phygital/"
-          scp "${opts[@]}" -P "$SSH_PORT" -q -- deploy/restart.sh "$target:/opt/phygital/deploy/"
-          ssh "${opts[@]}" -p "$SSH_PORT" -- "$target" 'cd /opt/phygital && bash deploy/restart.sh'
-      - name: Public readiness check
-        env:
           API_ORIGIN: ${{ vars.PRODUCTION_API_ORIGIN || 'https://api.80.71.226.126.nip.io' }}
+          SITE_ORIGIN: ${{ vars.PRODUCTION_SITE_ORIGIN || 'https://site.80.71.226.126.nip.io' }}
+          FRONTEND_PORT: ${{ vars.PRODUCTION_FRONTEND_PORT }}
         run: |
-          case "$API_ORIGIN" in
-            https://*) ;;
-            *) echo 'PRODUCTION_API_ORIGIN must use HTTPS' >&2; exit 1 ;;
-          esac
-          curl -fsS --connect-timeout 5 --max-time 10 --retry 5 --retry-connrefused --retry-max-time 60 -- "${API_ORIGIN%/}/readyz"
+          set -euo pipefail
+          : "${SSH_KEY:?Missing SSH_KEY}" "${SSH_KNOWN_HOSTS:?Missing SSH_KNOWN_HOSTS}"
+          [[ $SSH_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && $SSH_USER =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]
+          [[ $SSH_PORT =~ ^[1-9][0-9]{0,4}$ ]] && ((SSH_PORT <= 65535))
+          [[ $API_ORIGIN =~ ^https://[A-Za-z0-9.-]+$ && $SITE_ORIGIN =~ ^https://[A-Za-z0-9.-]+$ ]]
+          [[ -z $FRONTEND_PORT || $FRONTEND_PORT =~ ^[1-9][0-9]{0,4}$ ]]
+          [[ $GITHUB_SHA =~ ^[0-9a-f]{40}$ ]]
+          umask 077
+          ssh_dir=$(mktemp -d)
+          stage=''
+          target="$SSH_USER@$SSH_HOST"
+          opts=(-i "$ssh_dir/key" -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+          cleanup() {
+            if [[ $stage =~ ^/opt/phygital/\.ci-release\.[A-Za-z0-9]+$ ]]; then
+              ssh "${opts[@]}" -p "$SSH_PORT" -- "$target" "rm -rf -- '$stage'" || true
+            fi
+            rm -rf "$ssh_dir"
+          }
+          trap cleanup EXIT
+          printf '%s\n' "$SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset SSH_KEY SSH_KNOWN_HOSTS
+          image_bytes=$(cat frontend-image.bytes)
+          [[ $image_bytes =~ ^[1-9][0-9]{0,11}$ ]]
+          staged_bytes=$(wc -c < frontend-image.tar.gz)
+          # Leave space for the upload, image load, API build and database backup.
+          min_bytes=$((staged_bytes + 2 * image_bytes + 536870912))
+          stage=$(ssh "${opts[@]}" -p "$SSH_PORT" -- "$target" "test -s /opt/phygital/.env && test \"\$(df -PB1 /opt/phygital | awk 'NR==2 {print \$4}')\" -ge '$min_bytes' || { echo 'Missing .env or insufficient space for release' >&2; exit 1; }; mktemp -d /opt/phygital/.ci-release.XXXXXXXX")
+          [[ $stage =~ ^/opt/phygital/\.ci-release\.[A-Za-z0-9]+$ ]]
+          files=(phygital-api docker-compose.yml Dockerfile.runtime publish-release.sh frontend-image.bytes frontend-image.tar.gz)
+          sha256sum "${files[@]}" > SHA256SUMS
+          scp "${opts[@]}" -P "$SSH_PORT" -q -- "${files[@]}" SHA256SUMS "$target:$stage/"
+          ssh "${opts[@]}" -p "$SSH_PORT" -- "$target" "cd '$stage' && sha256sum -c SHA256SUMS && bash publish-release.sh '$stage' '$GITHUB_SHA' '$API_ORIGIN' '$SITE_ORIGIN' '$FRONTEND_PORT'"
