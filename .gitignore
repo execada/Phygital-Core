@@ -20,6 +20,7 @@ out/
 next-env.d.ts
 .wrangler/
 cloudflare-env.d.ts
+!/frontend/cloudflare-env.d.ts
 drizzle/
 .env
 .env.*
