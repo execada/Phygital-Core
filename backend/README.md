@@ -1,13 +1,13 @@
 # PHYGITAL CORE — Backend
 
-Новый серверный бэкенд платформы PHYGITAL CORE: Go 1.24 + PostgreSQL 16 + Docker + Caddy.
+Новый серверный бэкенд платформы PHYGITAL CORE: Go 1.26 + PostgreSQL 16 + Docker + Caddy.
 REST API с префиксом `/api/v1`, JWT-авторизация, роли `USER`/`ADMIN`, e-mail коды через Brevo.
 
 ## Что реализовано
 
 - регистрация с подтверждением e-mail кодом (Brevo), вход по e-mail и паролю, JWT;
 - восстановление пароля кодом из письма, смена пароля, выход с отзывом сессии (`token_version`);
-- профиль: имя, фамилия, телефон, Telegram, дата рождения, «о себе», аватар;
+- профиль: имя, фамилия, телефон, Telegram, дата рождения, «о себе», аватар; смена e-mail с подтверждением нового адреса;
 - команды: создание, состав, капитан, приглашения, выход, удаление;
 - пользователь может состоять в нескольких командах, но **только в разных дисциплинах** (`UNIQUE(user_id, discipline)`);
 - приглашения со статусами `pending/accepted/declined/cancelled`, атомарное принятие в транзакции;
@@ -58,11 +58,20 @@ deploy               — Caddy, install.sh, deploy.sh
 
 ## Локальный запуск
 
+Из корня репозитория:
+
 ```bash
-cp .env.example .env          # заполнить POSTGRES_PASSWORD, JWT_SECRET, ADMIN_*
-docker compose up -d --build
-curl http://127.0.0.1:8086/healthz
+cp -n .env.example .env       # заполнить POSTGRES_PASSWORD и JWT_SECRET
+chmod 600 .env
+make -C backend build-image
+docker compose --env-file .env -f backend/docker-compose.yml up -d --build
+curl http://127.0.0.1:8086/readyz
 ```
+
+Чтобы использовать уже развёрнутый PostgreSQL, задайте `DATABASE_URL` в том же `.env` и запустите
+`docker compose --env-file .env -f backend/docker-compose.yml up -d --build --no-deps api`.
+Строка подключения должна быть доступна из контейнера API. Продовый `.env` в `/opt/phygital`
+остаётся на месте: деплой не копирует локальный файл и не заменяет его секреты.
 
 Тесты:
 
@@ -83,7 +92,7 @@ export JWT_SECRET='0123456789abcdef0123456789abcdef'
 go run ./cmd/api
 ```
 
-Миграции применяются автоматически при старте. При первом запуске создаётся администратор из `ADMIN_EMAIL`/`ADMIN_PASSWORD`.
+Миграции применяются автоматически при старте. При первом запуске создаётся администратор из `ADMIN_EMAIL`/`ADMIN_PASSWORD`. Его адрес меняется через настройки сервера, чтобы при перезапуске не создать второй аккаунт.
 
 ## Переменные окружения
 

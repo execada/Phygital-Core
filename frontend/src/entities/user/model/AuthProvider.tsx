@@ -14,6 +14,8 @@ interface AuthContextValue {
   resetPassword(email: string, code: string, newPassword: string): Promise<void>;
   logout(): Promise<void>;
   updateProfile(patch: ProfilePatch): Promise<AuthUser>;
+  requestEmailChange(newEmail: string, currentPassword: string): Promise<void>;
+  confirmEmailChange(newEmail: string, code: string): Promise<void>;
   changePassword(currentPassword: string, nextPassword: string): Promise<void>;
 }
 
@@ -89,6 +91,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const updated = await authService.updateProfile(user.id, patch);
         setUser(updated);
         return updated;
+      },
+      requestEmailChange(newEmail, currentPassword) {
+        return authService.requestEmailChange(newEmail, currentPassword);
+      },
+      async confirmEmailChange(newEmail, code) {
+        setUser(await authService.confirmEmailChange(newEmail, code));
       },
       async changePassword(currentPassword, nextPassword) {
         if (!user) throw new Error("Требуется авторизация");

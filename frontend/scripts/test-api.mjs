@@ -186,4 +186,20 @@ check(bodyOf(lastCall()), {
 authService.clearSession();
 check(storage.has("jwt_token"), false);
 
+// Email change requires the existing JWT and rotates it only on confirmation.
+storage.set("jwt_token", "before-email-change");
+route("POST", "/auth/change-email/request", () => json({ status: "sent" }));
+await authService.requestEmailChange("new@example.ru", "old-password");
+check(lastCall().init.headers.Authorization, "Bearer before-email-change");
+check(bodyOf(lastCall()), { newEmail: "new@example.ru", currentPassword: "old-password" });
+check(storage.get("jwt_token"), "before-email-change");
+route("POST", "/auth/change-email/confirm", () => json({ code: "INVALID_CODE", message: "Неверный код" }, 400));
+await rejects(() => authService.confirmEmailChange("new@example.ru", "000000"), /Неверный код/);
+check(storage.get("jwt_token"), "before-email-change");
+route("POST", "/auth/change-email/confirm", () => json({ token: "after-email-change", user: { id: "1", email: "new@example.ru" } }));
+check((await authService.confirmEmailChange("new@example.ru", "123456")).email, "new@example.ru");
+check(lastCall().init.headers.Authorization, "Bearer before-email-change");
+check(bodyOf(lastCall()), { newEmail: "new@example.ru", code: "123456" });
+check(storage.get("jwt_token"), "after-email-change");
+
 console.log(`PASS: ${assertions} assertions, ${calls.length} fetch calls`);

@@ -70,7 +70,7 @@ func hasCode(err error, code string) bool {
 	return errors.As(err, &appErr) && appErr.Code == code
 }
 
-func TestUniqueDisciplinePerUser(t *testing.T) {
+func TestMultipleTeamsInSameDiscipline(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()
 	u := newUser(t, s, "disc@example.com")
@@ -78,8 +78,8 @@ func TestUniqueDisciplinePerUser(t *testing.T) {
 	if _, err := s.CreateTeam(ctx, "Alpha", "Киберспорт", u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateTeam(ctx, "Beta", "Киберспорт", u.ID); !errors.Is(err, ErrConflict) {
-		t.Fatalf("expected discipline conflict, got %v", err)
+	if _, err := s.CreateTeam(ctx, "Beta", "Киберспорт", u.ID); err != nil {
+		t.Fatalf("same discipline must be allowed: %v", err)
 	}
 	if _, err := s.CreateTeam(ctx, "Gamma", "Фиджитал-спорт", u.ID); err != nil {
 		t.Fatalf("other discipline must be allowed: %v", err)

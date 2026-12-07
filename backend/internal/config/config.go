@@ -36,7 +36,7 @@ func Load() (*Config, error) {
 		DatabaseURL:    get("DATABASE_URL", ""),
 		JWTSecret:      get("JWT_SECRET", ""),
 		JWTTTL:         time.Duration(getInt("JWT_TTL_HOURS", 24)) * time.Hour,
-		CORSOrigins:    split(get("CORS_ORIGINS", "https://phygitalcore.ru,https://www.phygitalcore.ru,http://localhost:5173,http://localhost:3000")),
+		CORSOrigins:    split(get("CORS_ORIGINS", "https://site.80.71.226.126.nip.io,https://phygitalcore.ru,https://www.phygitalcore.ru,http://localhost:5173,http://localhost:3000")),
 		PublicBaseURL:  strings.TrimRight(get("PUBLIC_BASE_URL", ""), "/"),
 		UploadDir:      get("UPLOAD_DIR", "/data/uploads"),
 		BrevoAPIKey:    get("BREVO_API_KEY", ""),

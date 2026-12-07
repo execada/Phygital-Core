@@ -142,6 +142,7 @@ type Invitation struct {
 	SenderName    string           `json:"senderName"`
 	RecipientID   ID               `json:"recipientId"`
 	RecipientName string           `json:"recipientName"`
+	Kind          string           `json:"kind"`
 	Status        InvitationStatus `json:"status"`
 	CreatedAt     time.Time        `json:"createdAt"`
 	RespondedAt   *time.Time       `json:"respondedAt,omitempty"`

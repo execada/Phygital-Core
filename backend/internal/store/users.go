@@ -55,17 +55,6 @@ func (s *Store) GetUserByEmail(ctx context.Context, email string) (*model.UserPr
 	return scanUser(s.DB.QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE email=$1`, email))
 }
 
-func (s *Store) EmailExists(ctx context.Context, email string) (bool, error) {
-	var ok bool
-	err := s.DB.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE email=$1)`, email).Scan(&ok)
-	return ok, err
-}
-
-func (s *Store) SetEmailVerified(ctx context.Context, id model.ID) error {
-	_, err := s.DB.Exec(ctx, `UPDATE users SET email_verified_at=now(), updated_at=now() WHERE id=$1`, id)
-	return err
-}
-
 func (s *Store) UpdateProfile(ctx context.Context, id model.ID, first, last, phone, telegram, birth, bio, avatar string) (*model.UserPrivate, error) {
 	var bd any
 	if birth != "" {
@@ -183,28 +172,51 @@ func (s *Store) IsAnyCaptain(ctx context.Context, userID model.ID) (bool, error)
 	return ok, err
 }
 
-// SearchUsersForInvite returns only name, avatar and occupied disciplines.
-func (s *Store) SearchUsersForInvite(ctx context.Context, q string) ([]model.UserSearchItem, error) {
+// SearchUsersForInvite returns active users by name, email or phone without exposing private fields.
+func (s *Store) SearchUsersForInvite(ctx context.Context, q string, excludeID model.ID, page int) ([]model.UserSearchItem, bool, error) {
+	needle := strings.Join(strings.Fields(q), " ")
+	phone := ""
+	if strings.IndexFunc(needle, func(r rune) bool {
+		return !(r >= '0' && r <= '9' || strings.ContainsRune("+() -", r))
+	}) == -1 {
+		phone = strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, needle)
+	}
+	const size = 20
+	offset := (int64(page) - 1) * size
 	rows, err := s.DB.Query(ctx, `SELECT u.id, u.first_name, u.last_name, u.avatar_url,
-		COALESCE(array_agg(tm.discipline) FILTER (WHERE tm.discipline IS NOT NULL), '{}') AS disciplines
+		COALESCE(array_agg(DISTINCT tm.discipline ORDER BY tm.discipline) FILTER (WHERE tm.discipline IS NOT NULL), '{}') AS disciplines
 		FROM users u
 		LEFT JOIN team_members tm ON tm.user_id=u.id
-		WHERE u.role='USER' AND u.status='ACTIVE'
-		  AND (lower(u.first_name) LIKE $1 OR lower(u.last_name) LIKE $1 OR lower(u.first_name || ' ' || u.last_name) LIKE $1)
+		WHERE u.role='USER' AND u.status='ACTIVE' AND u.id <> $3
+		  AND ($1::text = '' OR strpos(lower(u.first_name || ' ' || u.last_name), lower($1)) > 0
+		       OR strpos(lower(u.last_name || ' ' || u.first_name), lower($1)) > 0
+		       OR u.email=$1::text::citext
+		       OR (length($2::text) >= 4 AND strpos(regexp_replace(u.phone, '[^0-9]', '', 'g'), $2) > 0))
 		GROUP BY u.id
-		ORDER BY u.first_name, u.last_name
-		LIMIT 20`, "%"+strings.ToLower(strings.TrimSpace(q))+"%")
+		ORDER BY u.email=$1::text::citext DESC, u.first_name, u.last_name, u.id
+		LIMIT $4 OFFSET $5`, needle, phone, excludeID, size+1, offset)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
 	items := []model.UserSearchItem{}
 	for rows.Next() {
 		var it model.UserSearchItem
 		if err := rows.Scan(&it.ID, &it.FirstName, &it.LastName, &it.AvatarURL, &it.Disciplines); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		items = append(items, it)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	if len(items) > size {
+		return items[:size], true, nil
+	}
+	return items, false, nil
 }

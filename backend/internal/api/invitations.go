@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/phygitalcore/backend/internal/model"
+	"github.com/phygitalcore/backend/internal/store"
 )
 
 func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request) {
@@ -17,7 +18,7 @@ func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request) 
 		writeError(w, err)
 		return
 	}
-	if in.TeamID == 0 || in.RecipientID == 0 {
+	if in.TeamID <= 0 || in.RecipientID <= 0 {
 		writeError(w, model.Validation(map[string]string{"recipientId": "укажите команду и пользователя"}))
 		return
 	}
@@ -32,6 +33,21 @@ func (s *Server) handleCreateInvitation(w http.ResponseWriter, r *http.Request) 
 	}
 	s.store.Track(r.Context(), u.ID, "invitation_send")
 	writeJSON(w, 201, inv)
+}
+
+func (s *Server) handleCreateJoinRequest(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	u := s.currentUser(r)
+	request, err := s.store.CreateJoinRequest(r.Context(), id, u.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, request)
 }
 
 func (s *Server) handleListInvitations(w http.ResponseWriter, r *http.Request) {
@@ -121,8 +137,20 @@ func (s *Server) handleCancelInvitation(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request) {
 	u := s.currentUser(r)
 	page, limit := pageParams(r)
-	unread := r.URL.Query().Get("unreadOnly") == "true"
-	res, err := s.store.ListNotifications(r.Context(), u.ID, unread, page, limit)
+	w.Header().Set("Cache-Control", "no-store")
+	var view store.NotificationView
+	switch r.URL.Query().Get("unreadOnly") {
+	case "":
+		view = store.NotificationsActive
+	case "true":
+		view = store.NotificationsUnread
+	case "false":
+		view = store.NotificationsHistory
+	default:
+		writeError(w, model.Validation(map[string]string{"unreadOnly": "допустимо true или false"}))
+		return
+	}
+	res, err := s.store.ListNotifications(r.Context(), u.ID, view, page, limit)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -131,6 +159,7 @@ func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleUnreadCount(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	n, err := s.store.UnreadCount(r.Context(), s.currentUser(r).ID)
 	if err != nil {
 		writeError(w, err)

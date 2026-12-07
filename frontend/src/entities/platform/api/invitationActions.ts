@@ -6,7 +6,10 @@ import { toInvitation, toTeam } from "./adapters";
 
 export function createInvitationActions(
   context: ActionContext,
-): Pick<PlatformActions, "sendInvitation" | "respondInvitation" | "cancelInvitation"> {
+): Pick<
+  PlatformActions,
+  "sendInvitation" | "requestToJoinTeam" | "respondInvitation" | "cancelInvitation"
+> {
   const { state, signedInUser, mutate, withLog, fullName } = context;
 
   const getToken = () => localStorage.getItem("jwt_token");
@@ -26,7 +29,9 @@ export function createInvitationActions(
       if (
         state.invitations.some(
           (item) =>
-            item.teamId === teamId && item.recipientId === recipientId && item.status === "pending",
+            item.teamId === teamId &&
+            (item.kind === "join_request" ? item.senderId : item.recipientId) === recipientId &&
+            item.status === "pending",
         )
       )
         throw new Error("Игрок уже приглашён");
@@ -70,6 +75,24 @@ export function createInvitationActions(
       window.dispatchEvent(new Event("phygital:platform-refresh"));
     },
 
+    requestToJoinTeam: async (teamId) => {
+      if (!signedInUser) throw new Error("Войдите в аккаунт, чтобы отправить заявку");
+      const result = await fetch(`${BASE_URL}/teams/${teamId}/join-requests`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
+      if (!result.ok) {
+        const error = (await result.json().catch(() => ({}))) as { message?: string };
+        throw new Error(error.message || "Не удалось отправить заявку");
+      }
+      const request = toInvitation(await result.json());
+      await mutate((previous) => ({
+        ...previous,
+        invitations: [request, ...previous.invitations.filter((item) => item.id !== request.id)],
+      }));
+      window.dispatchEvent(new Event("phygital:platform-refresh"));
+    },
+
     // ОТВЕТ НА ПРИГЛАШЕНИЕ (Принять/Отклонить)
     respondInvitation: async (invitationId, response) => {
       if (!signedInUser) throw new Error("Требуется авторизация");
@@ -79,7 +102,7 @@ export function createInvitationActions(
       if (invitation.recipientId !== signedInUser.id)
         throw new Error("Это приглашение предназначено другому пользователю");
 
-      // 1. Обновляем статус приглашения на Java (и добавляем в команду)
+      // Меняем статус и получаем актуальный состав команды.
       const res = await fetch(`${BASE_URL}/invitations/${invitationId}/status`, {
         method: "PUT",
         headers: {
@@ -89,7 +112,10 @@ export function createInvitationActions(
         body: JSON.stringify({ status: response }),
       });
 
-      if (!res.ok) throw new Error("Ошибка ответа на приглашение");
+      if (!res.ok) {
+        const error = (await res.json().catch(() => ({}))) as { message?: string };
+        throw new Error(error.message || "Не удалось сохранить ответ");
+      }
 
       const team = state.teams.find((item) => item.id === invitation.teamId);
       const canonical =
@@ -106,21 +132,22 @@ export function createInvitationActions(
 
       // 2. Обновляем локальное состояние
       await mutate((previous) => {
-        const teams = accepted
-          ? previous.teams.map((item) =>
-              item.id === invitation.teamId &&
-              !item.members.some((member) => member.id === signedInUser.id)
-                ? {
-                    ...item,
-                    updatedAt: now,
-                    members: [
-                      ...item.members,
-                      { id: signedInUser.id, name: fullName(signedInUser) },
-                    ],
-                  }
-                : item,
-            )
-          : previous.teams;
+        const teams =
+          accepted && invitation.kind !== "join_request"
+            ? previous.teams.map((item) =>
+                item.id === invitation.teamId &&
+                !item.members.some((member) => member.id === signedInUser.id)
+                  ? {
+                      ...item,
+                      updatedAt: now,
+                      members: [
+                        ...item.members,
+                        { id: signedInUser.id, name: fullName(signedInUser) },
+                      ],
+                    }
+                  : item,
+              )
+            : previous.teams;
 
         const invitations = previous.invitations.map((item) =>
           item.id === invitationId
@@ -130,7 +157,9 @@ export function createInvitationActions(
 
         // ВАЖНО: Помечаем связанное уведомление как прочитанное локально
         const notifications = previous.notifications.map((item) =>
-          item.invitationId === invitationId ? { ...item, read: true } : item,
+          item.invitationId === invitationId && item.userId === signedInUser.id
+            ? { ...item, read: true }
+            : item,
         );
 
         return withLog(
@@ -160,8 +189,16 @@ export function createInvitationActions(
       const team = state.teams.find((item) => item.id === invitation?.teamId);
       if (!invitation || invitation.status !== "pending")
         throw new Error("Приглашение уже обработано");
-      if (!team?.members.some((member) => member.id === signedInUser.id && member.captain))
-        throw new Error("Отменить приглашение может только капитан");
+      if (
+        invitation.kind === "join_request"
+          ? invitation.senderId !== signedInUser.id
+          : !team?.members.some((member) => member.id === signedInUser.id && member.captain)
+      )
+        throw new Error(
+          invitation.kind === "join_request"
+            ? "Отозвать заявку может только её автор"
+            : "Отменить приглашение может только капитан",
+        );
 
       const res = await fetch(`${BASE_URL}/invitations/${invitationId}`, {
         method: "DELETE",
@@ -181,7 +218,9 @@ export function createInvitationActions(
             ),
             // Помечаем уведомление как прочитанное при отмене
             notifications: previous.notifications.map((item) =>
-              item.invitationId === invitationId ? { ...item, read: true } : item,
+              item.invitationId === invitationId && item.userId === signedInUser.id
+                ? { ...item, read: true }
+                : item,
             ),
           },
           fullName(signedInUser),

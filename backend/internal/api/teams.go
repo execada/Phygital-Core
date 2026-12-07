@@ -97,7 +97,7 @@ func (s *Server) handleCreateTeam(w http.ResponseWriter, r *http.Request) {
 	t, err := s.store.CreateTeam(r.Context(), in.Name, in.Discipline, u.ID)
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
-			writeError(w, model.Err(409, "DISCIPLINE_CONFLICT", "Вы уже состоите в команде по этой дисциплине"))
+			writeError(w, model.Err(409, "TEAM_CONFLICT", "Не удалось создать команду"))
 			return
 		}
 		writeError(w, err)

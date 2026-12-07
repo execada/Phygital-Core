@@ -1,47 +1,44 @@
 # PHYGITAL CORE
 
-Монорепозиторий проекта: бэкенд и фронтенд лежат рядом и живут независимо.
+Монорепозиторий проекта: бэкенд и фронтенд лежат рядом.
 
 ```
 Phygital-Core/
-├── backend/    # Go 1.24 + PostgreSQL 16, REST API /api/v1
-└── frontend/   # Next.js (React 19 + TypeScript, Vinext/Cloudflare) — отдельный git-репозиторий
+├── backend/    # Go 1.26 + PostgreSQL 16, REST API /api/v1
+└── frontend/   # Next.js (React 19 + TypeScript, Vinext/Cloudflare)
 ```
 
-- Прод API: `https://api.80.71.226.126.nip.io` (health: `/healthz`)
-- Бэкенд: [backend/README.md](backend/README.md), контракт: [backend/docs/API.md](backend/docs/API.md)
-- Фронтенд: [frontend/README.md](frontend/README.md)
-- Контекст для новой сессии: [HANDOFF.md](HANDOFF.md)
+- Продовый фронтенд: `https://site.80.71.226.126.nip.io/`
+- Прод API: `https://api.80.71.226.126.nip.io` (`/healthz`, `/readyz`)
 
 ## Бэкенд
 
 ```bash
-cd backend
-cp .env.example .env
-docker compose up -d --build     # PostgreSQL + API на 127.0.0.1:8086
+cp -n .env.example .env         # заполнить секреты; существующий файл не перезаписываем
+chmod 600 .env
+make -C backend build-image
+docker compose --env-file .env -f backend/docker-compose.yml up -d --build
 curl http://127.0.0.1:8086/healthz
 
-make test    # go test ./... (интеграционные — нужен TEST_DATABASE_URL)
-make build
+make -C backend test             # интеграционные тесты требуют TEST_DATABASE_URL
 ```
 
-Репозиторий: `execada/Phygital-Core` (CI/CD — [.github/workflows/ci.yml](.github/workflows/ci.yml),
-сборка и тесты в `backend/`).
+Репозиторий: `execada/Phygital-Core` (CI/CD: [.github/workflows/ci.yml](.github/workflows/ci.yml),
+деплой: [backend/deploy/](backend/deploy/)).
 
 ## Фронтенд
 
 ```bash
 cd frontend
-npm install
-npm run dev         
+npm run install:ci
 npm run typecheck
+npm run test:api
+npm run test:flows
 npm run build
 ```
 
-Папка исключена из git бэкенда (`.gitignore`), git-команды выполняются внутри `frontend/`.
+Фронтенд не использует серверные секреты из корневого `.env`.
 
 ## Связка
 
-Фронтенд берёт адрес API из `frontend/src/shared/config/api.ts`: `NEXT_PUBLIC_API_URL`, по умолчанию
-`https://api.80.71.226.126.nip.io/api/v1`. План доработки контрактов:
-[backend/docs/FRONTEND-INTEGRATION.md](backend/docs/FRONTEND-INTEGRATION.md).
+API для браузера: `https://api.80.71.226.126.nip.io/api/v1`.

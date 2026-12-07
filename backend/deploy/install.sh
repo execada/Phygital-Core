@@ -9,6 +9,7 @@ CADDY_MAIN="/etc/caddy/Caddyfile"
 
 cd "$APP_DIR"
 
+umask 077
 if [ ! -f .env ]; then
   echo ">> generating .env"
   POSTGRES_PASSWORD="$(openssl rand -hex 24)"
@@ -22,7 +23,7 @@ POSTGRES_USER=phygital
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 JWT_SECRET=${JWT_SECRET}
 JWT_TTL_HOURS=24
-CORS_ORIGINS=https://phygitalcore.ru,https://www.phygitalcore.ru,http://localhost:5173,http://localhost:3000
+CORS_ORIGINS=https://site.80.71.226.126.nip.io,https://phygitalcore.ru,https://www.phygitalcore.ru,http://localhost:5173,http://localhost:3000
 PUBLIC_BASE_URL=https://${DOMAIN}
 BREVO_API_KEY=${BREVO_API_KEY:-}
 BREVO_SENDER_EMAIL=${BREVO_SENDER_EMAIL:-no-reply@phygitalcore.ru}
@@ -52,18 +53,7 @@ if [ -n "${BREVO_API_KEY:-}" ] && ! grep -q '^BREVO_API_KEY=.' .env; then
   chmod 600 .env
 fi
 
-echo ">> building image (prebuilt binary)"
-docker compose build
-docker compose up -d
-
-echo ">> waiting for health"
-for i in $(seq 1 40); do
-  if curl -fsS http://127.0.0.1:8086/healthz >/dev/null 2>&1; then
-    echo ">> api is up"
-    break
-  fi
-  sleep 2
-done
+bash deploy/restart.sh
 
 echo ">> configuring caddy for ${DOMAIN}"
 sed "s#^api\.80\.71\.226\.126\.nip\.io {#${DOMAIN} {#" deploy/Caddyfile > "$CADDY_SNIPPET"
@@ -82,4 +72,4 @@ else
   systemctl reload caddy 2>/dev/null || true
   exit 1
 fi
-echo ">> done: https://${DOMAIN}/healthz"
+echo ">> done: https://${DOMAIN}/readyz"

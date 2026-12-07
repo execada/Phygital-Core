@@ -4,9 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-DUMP="${1:-../phygital_backup.dump}"
+DUMP="${1:-../phygital_backup_fixed.dump}"
 CONTAINER="${CONTAINER:-phygital-db-local}"
-PORT="${PORT:-5433}"
+PORT="${PORT:-5440}"
 PASSWORD="${POSTGRES_PASSWORD:-phygital-local}"
 DB="${DB:-phygital_db}"
 

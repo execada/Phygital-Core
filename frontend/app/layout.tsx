@@ -31,7 +31,7 @@ export default function RootLayout({
         {apiUrl ? (
           <script
             dangerouslySetInnerHTML={{
-              __html: `window.__PHYGITAL_API_URL__=${JSON.stringify(apiUrl)}`,
+              __html: `window.__PHYGITAL_API_URL__=${JSON.stringify(apiUrl).replaceAll("<", "\\u003c")}`,
             }}
           />
         ) : null}

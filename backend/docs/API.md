@@ -19,9 +19,14 @@
 | GET | `/auth/me` | JWT | — |
 | PATCH | `/auth/me` | JWT | `firstName, lastName, phone, telegram, birthDate, bio, avatar` |
 | POST | `/auth/change-password` | JWT | `currentPassword, newPassword` → новый токен |
+| POST | `/auth/change-email/request` | JWT | `newEmail, currentPassword` → `{status: "sent"}` |
+| POST | `/auth/change-email/confirm` | JWT | `newEmail, code` → `{token, expiresAt, user}` |
 | POST | `/auth/logout` | JWT | — (инвалидирует все сессии) |
 
 Коды живут 15 минут, максимум 5 попыток, повторная отправка не чаще раза в минуту.
+При смене e-mail старый адрес остаётся действующим до подтверждения. Затем предыдущие токены
+отзываются: клиент должен сохранить новый `token` из ответа. Для повторной отправки кода смены
+e-mail используется `/auth/change-email/request`, а не `/auth/resend-code`.
 
 ## Команды
 
@@ -37,24 +42,32 @@
 | POST | `/teams/{id}/captain` | капитан или админ, `{userId}` |
 | POST | `/teams/{id}/leave` | участник; капитан → команда удаляется |
 | GET | `/me/teams` | JWT |
-| GET | `/users/search?q=` | капитан или админ; только имя, аватар и занятые дисциплины |
+| GET | `/users/search?q=` | капитан или админ; поиск по имени, точному e-mail или от 4 цифр телефона; ответ без контактных данных |
 
-Инварианты: капитан — участник команды; один капитан; пользователь не может быть в двух командах одной дисциплины.
+Инварианты: у команды один капитан, он входит в состав. Игрок может состоять в нескольких командах одной дисциплины.
 
 ## Приглашения и уведомления
 
 | Метод | Путь | Доступ |
 |---|---|---|
 | POST | `/invitations` | капитан, `{teamId, recipientId}` |
+| POST | `/teams/{id}/join-requests` | игрок вне команды, без тела запроса |
 | GET | `/invitations?box=incoming\|outgoing&status&page&limit` | JWT |
 | POST | `/invitations/{id}/accept` | получатель |
 | POST | `/invitations/{id}/decline` | получатель |
 | PUT | `/invitations/{id}/status` | получатель, `{status: accepted\|declined}` (совместимость) |
-| DELETE | `/invitations/{id}` | капитан команды (отмена) |
-| GET | `/notifications?unreadOnly=true&page&limit` | JWT |
+| DELETE | `/invitations/{id}` | капитан (отмена приглашения) или автор (отзыв заявки) |
+| GET | `/notifications?unreadOnly&page&limit` | JWT |
 | GET | `/notifications/unread-count` | JWT |
 | POST | `/notifications/{id}/read` | JWT |
 | POST | `/notifications/read-all` | JWT |
+
+Без `unreadOnly` центр уведомлений показывает непрочитанное и приглашения, которые ещё ждут ответа.
+`unreadOnly=true` — только непрочитанное; `unreadOnly=false` — история. Прочтение не удаляет
+записи, а принятие, отклонение или отмена убирает исходное приглашение из активного списка.
+Запись содержит `kind`: `invitation` или `join_request`. Заявку получает капитан. Одновременно допускается одно приглашение или заявка без ответа на пару «команда и игрок».
+
+При отправке приглашения `TEAM_NOT_FOUND` и `RECIPIENT_NOT_FOUND` различают отсутствующую команду и игрока.
 
 ## Турниры
 
@@ -98,6 +111,8 @@
 
 Обязательны: `name`, `discipline`, `city`, `shortDescription` (≤500), `startAt`, `endAt`, `teamSize`, `maxTeams`.
 `publicNumber` и `status` вычисляются сервером. Статусы: `UPCOMING`, `ONGOING`, `FINISHED`.
+
+При подаче заявки на турнир API проверяет `teamSize` и сохраняет состав на момент подачи. Игрок не может быть в двух заявленных составах одного турнира (`TOURNAMENT_ROSTER_OVERLAP`); заявки со статусом `REJECTED` не учитываются. Изменения текущего состава не переносятся в заявку автоматически.
 
 ## Заявки на турниры
 

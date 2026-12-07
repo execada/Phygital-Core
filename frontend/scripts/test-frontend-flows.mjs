@@ -13,7 +13,7 @@ await build({
     contents: `
     export {createInvitationActions} from "./src/entities/platform/api/invitationActions";
     export {createNotificationActions} from "./src/entities/platform/api/notificationActions";
-    export {searchUsers} from "./src/entities/user/api/searchUsers";
+    export {loadPlayerPage, searchUsers} from "./src/entities/user/api/searchUsers";
     export {validateTournamentPage,getTournamentPageDefaults,tournamentSections} from "./src/entities/tournament/model/page-content";
     export {tournamentPageService,getTournamentPagesSnapshot} from "./src/entities/tournament/api/tournamentPageService";
     export {partnerTournamentService,getPartnerTournamentSnapshot} from "./src/entities/tournament/api/partnerTournamentService";
@@ -177,6 +177,35 @@ handler = () => new Response(null, { status: 204 });
 await api.createInvitationActions(context(captain)).cancelInvitation("20");
 check(state.invitations[0].status, "cancelled");
 
+// The captain receives team applications and can accept the applicant.
+state = empty();
+const request = { ...invitation, id: "21", senderId: "2", recipientId: "1", kind: "join_request" };
+handler = () => json(request, 201);
+await api.createInvitationActions(context(player)).requestToJoinTeam("10");
+check(calls.at(-1).url.endsWith("/teams/10/join-requests"), true);
+check(calls.at(-1).method, "POST");
+check(state.invitations[0].kind, "join_request");
+await rejects(
+  () => api.createInvitationActions(context(player)).respondInvitation("21", "accepted"),
+  /другому пользователю/i,
+);
+handler = (url, init) =>
+  init.method === "PUT"
+    ? json({ ...request, status: "accepted" })
+    : json({
+        ...team,
+        members: [
+          { userId: "1", firstName: "Анна", lastName: "Сонина", captain: true },
+          { userId: "2", firstName: "Никита", lastName: "Шавров" },
+        ],
+      });
+await api.createInvitationActions(context(captain)).respondInvitation("21", "accepted");
+check(state.invitations[0].status, "accepted");
+check(
+  state.teams[0].members.map((item) => item.id),
+  ["1", "2"],
+);
+
 // Read state changes only after the backend confirms persistence.
 state = {
   ...empty(),
@@ -210,6 +239,17 @@ check(await api.searchUsers("н"), []);
 check(calls.length, count);
 handler = () => json({ message: "Поиск временно недоступен" }, 500);
 await rejects(() => api.searchUsers("Иван"), /временно недоступен/);
+
+// The unfiltered catalog opens at once and can request subsequent pages.
+handler = () => json({ items: [{ ...player, id: 2 }], hasMore: true });
+const catalog = await api.loadPlayerPage(" ", 1);
+check(catalog.items.map((item) => item.id), ["2"]);
+check(catalog.hasMore, true);
+check(new URL(calls.at(-1).url).searchParams.has("q"), false);
+handler = () => json({ items: [], hasMore: false });
+check(await api.loadPlayerPage("Иван", 2), { items: [], hasMore: false });
+check(new URL(calls.at(-1).url).searchParams.get("page"), "2");
+check(new URL(calls.at(-1).url).searchParams.get("q"), "Иван");
 
 // Optional blocks preserve old documents and partner page settings without touching backend.
 const tournament = {

@@ -252,6 +252,59 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/User"}
+  /api/v1/auth/change-email/request:
+    post:
+      tags: [auth]
+      summary: Отправить код подтверждения на новый e-mail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newEmail, currentPassword]
+              properties:
+                newEmail: {type: string, format: email}
+                currentPassword: {type: string, format: password}
+      responses:
+        "200":
+          description: Почтовый сервис принял письмо
+          content:
+            application/json:
+              schema: {type: object, required: [status], properties: {status: {const: sent}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "503": {description: Почтовый сервис недоступен}
+  /api/v1/auth/change-email/confirm:
+    post:
+      tags: [auth]
+      summary: Подтвердить новый e-mail и получить новый токен (старые отзываются)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newEmail, code]
+              properties:
+                newEmail: {type: string, format: email}
+                code: {type: string, pattern: '^[0-9]{6}$'}
+      responses:
+        "200":
+          description: Новый токен и обновлённый пользователь
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TokenResponse"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
   /api/v1/auth/change-password:
     post:
       tags: [auth]
@@ -440,9 +493,11 @@ paths:
   /api/v1/users/search:
     get:
       tags: [teams]
-      summary: Поиск игроков для приглашения (капитан или админ)
+      summary: Каталог и поиск игроков для приглашения (капитан или админ)
+      description: По 20 игроков на страницу. Без q возвращается каталог. Поиск по имени, точному e-mail или от 4 цифр телефона; контакты не возвращаются.
       parameters:
-        - {name: q, in: query, required: true, schema: {type: string, minLength: 2}}
+        - {name: q, in: query, required: false, schema: {type: string, minLength: 2}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
       responses:
         "200":
           description: Найденные игроки (без телефона и e-mail)
@@ -451,8 +506,25 @@ paths:
               schema:
                 type: object
                 properties:
+                  hasMore: {type: boolean}
                   items: {type: array, items: {$ref: "#/components/schemas/UserSearchItem"}}
         "403": {$ref: "#/components/responses/Forbidden"}
+
+  /api/v1/teams/{id}/join-requests:
+    post:
+      tags: [invitations]
+      summary: Отправить капитану заявку на вступление
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "201":
+          description: Заявка на вступление
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Invitation"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
 
   /api/v1/invitations:
     get:
@@ -546,8 +618,9 @@ paths:
     get:
       tags: [notifications]
       summary: Уведомления пользователя
+      description: По умолчанию возвращает непрочитанное и приглашения, ожидающие ответа.
       parameters:
-        - {name: unreadOnly, in: query, schema: {type: boolean, default: false}}
+        - {name: unreadOnly, in: query, schema: {type: boolean}, description: 'true — непрочитанное, false — вся история'}
         - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
       responses:
@@ -1233,6 +1306,7 @@ components:
         senderName: {type: string}
         recipientId: {$ref: "#/components/schemas/Id"}
         recipientName: {type: string}
+        kind: {type: string, enum: [invitation, join_request]}
         status: {$ref: "#/components/schemas/InvitationStatus"}
         createdAt: {type: string, format: date-time}
         respondedAt: {type: [string, "null"], format: date-time}

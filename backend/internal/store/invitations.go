@@ -12,12 +12,12 @@ import (
 
 const invitationColumns = `i.id, i.team_id, t.name, t.discipline, i.sender_id,
 	trim(s.first_name || ' ' || s.last_name), i.recipient_id,
-	trim(r.first_name || ' ' || r.last_name), i.status, i.created_at, i.responded_at`
+	trim(r.first_name || ' ' || r.last_name), i.kind, i.status, i.created_at, i.responded_at`
 
 func scanInvitation(row pgx.Row) (*model.Invitation, error) {
 	var v model.Invitation
 	err := row.Scan(&v.ID, &v.TeamID, &v.TeamName, &v.Discipline, &v.SenderID, &v.SenderName,
-		&v.RecipientID, &v.RecipientName, &v.Status, &v.CreatedAt, &v.RespondedAt)
+		&v.RecipientID, &v.RecipientName, &v.Kind, &v.Status, &v.CreatedAt, &v.RespondedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
@@ -28,62 +28,91 @@ func scanInvitation(row pgx.Row) (*model.Invitation, error) {
 }
 
 func (s *Store) CreateInvitation(ctx context.Context, teamID, senderID, recipientID model.ID) (*model.Invitation, error) {
+	return s.createRecruitment(ctx, teamID, senderID, recipientID, false)
+}
+
+func (s *Store) CreateJoinRequest(ctx context.Context, teamID, playerID model.ID) (*model.Invitation, error) {
+	return s.createRecruitment(ctx, teamID, playerID, 0, true)
+}
+
+func (s *Store) createRecruitment(ctx context.Context, teamID, senderID, recipientID model.ID, request bool) (*model.Invitation, error) {
 	var invID model.ID
 	err := s.withTx(ctx, func(tx pgx.Tx) error {
 		var captain model.ID
 		var teamName, discipline string
 		if err := tx.QueryRow(ctx, `SELECT captain_user_id, name, discipline FROM teams WHERE id=$1 FOR UPDATE`, teamID).Scan(&captain, &teamName, &discipline); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
+				return model.Err(404, "TEAM_NOT_FOUND", "Команда не найдена. Обновите список команд")
 			}
 			return err
 		}
-		if captain != senderID {
+		player, kind := recipientID, "invitation"
+		if request {
+			player, recipientID, kind = senderID, captain, "join_request"
+		} else if captain != senderID {
 			return model.Err(403, "NOT_TEAM_CAPTAIN", "Приглашать участников может только капитан команды")
 		}
-		var recipientName, recipientRole, recipientStatus string
-		if err := tx.QueryRow(ctx, `SELECT trim(first_name || ' ' || last_name), role, status FROM users WHERE id=$1`, recipientID).Scan(&recipientName, &recipientRole, &recipientStatus); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
+		name, err := recruitmentPlayer(ctx, tx, teamID, player)
+		if err != nil {
 			return err
 		}
-		if recipientRole == string(model.RoleAdmin) {
-			return model.Err(409, "ADMIN_CANNOT_JOIN", "Администратор не может состоять в игровом составе")
-		}
-		if recipientStatus != string(model.UserActive) {
-			return model.Err(409, "USER_BLOCKED", "Пользователь заблокирован")
-		}
-		var isMember bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND user_id=$2)`, teamID, recipientID).Scan(&isMember); err != nil {
-			return err
-		}
-		if isMember {
-			return model.Err(409, "ALREADY_MEMBER", "Пользователь уже состоит в этой команде")
-		}
-		var sameDiscipline bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE user_id=$1 AND discipline=$2)`, recipientID, discipline).Scan(&sameDiscipline); err != nil {
-			return err
-		}
-		if sameDiscipline {
-			return model.Err(409, "DISCIPLINE_CONFLICT", "Пользователь уже состоит в команде по этой дисциплине")
-		}
-		err := tx.QueryRow(ctx, `INSERT INTO team_invitations(team_id, sender_id, recipient_id) VALUES ($1,$2,$3) RETURNING id`, teamID, senderID, recipientID).Scan(&invID)
+		err = tx.QueryRow(ctx, `INSERT INTO team_invitations(team_id, sender_id, recipient_id, kind)
+			VALUES ($1,$2,$3,$4) RETURNING id`, teamID, senderID, recipientID, kind).Scan(&invID)
 		if err != nil {
 			if isUnique(err) {
-				return model.Err(409, "INVITATION_EXISTS", "Активное приглашение уже отправлено")
+				return model.Err(409, "INVITATION_EXISTS", "Приглашение или заявка уже ожидает ответа")
 			}
 			return err
 		}
+		title := "Приглашение в команду"
+		message := "Капитан команды «" + teamName + "» приглашает вас в состав. Дисциплина: " + discipline + "."
+		if request {
+			title = "Заявка в команду"
+			message = name + " хочет вступить в команду «" + teamName + "»."
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO notifications(user_id, type, title, message, invitation_id)
-			VALUES ($1,'team_invitation','Приглашение в команду',$2,$3)`,
-			recipientID, "Капитан команды «"+teamName+"» приглашает вас в состав. Дисциплина: "+discipline+".", invID)
+			VALUES ($1,'team_invitation',$2,$3,$4)`, recipientID, title, message, invID)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.GetInvitation(ctx, invID)
+}
+
+func recruitmentPlayer(ctx context.Context, tx pgx.Tx, teamID, playerID model.ID) (string, error) {
+	var name, role, status string
+	var member bool
+	err := tx.QueryRow(ctx, `SELECT trim(first_name || ' ' || last_name), role, status,
+		EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND user_id=$2)
+		FROM users WHERE id=$2`, teamID, playerID).Scan(&name, &role, &status, &member)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", model.Err(404, "RECIPIENT_NOT_FOUND", "Игрок не найден. Повторите поиск")
+	}
+	if err != nil {
+		return "", err
+	}
+	if role == string(model.RoleAdmin) {
+		return "", model.Err(409, "ADMIN_CANNOT_JOIN", "Администратор не может состоять в игровом составе")
+	}
+	if status != string(model.UserActive) {
+		return "", model.Err(409, "USER_BLOCKED", "Пользователь заблокирован")
+	}
+	if member {
+		return "", model.Err(409, "ALREADY_MEMBER", "Пользователь уже состоит в этой команде")
+	}
+	return name, nil
+}
+
+// Lock the team before its recruitment records to serialize roster changes and captain transfers.
+func lockRecruitmentTeam(ctx context.Context, tx pgx.Tx, invitationID model.ID) error {
+	var id model.ID
+	err := tx.QueryRow(ctx, `SELECT t.id FROM teams t JOIN team_invitations i ON i.team_id=t.id
+		WHERE i.id=$1 FOR UPDATE OF t`, invitationID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
 }
 
 func (s *Store) GetInvitation(ctx context.Context, id model.ID) (*model.Invitation, error) {
@@ -139,19 +168,22 @@ func (s *Store) ListInvitations(ctx context.Context, userID model.ID, box, statu
 
 func (s *Store) RespondInvitation(ctx context.Context, invID, userID model.ID, accept bool) error {
 	return s.withTx(ctx, func(tx pgx.Tx) error {
-		var recipient, teamID, sender model.ID
-		var status string
+		if err := lockRecruitmentTeam(ctx, tx, invID); err != nil {
+			return err
+		}
+		var recipient, teamID, sender, captain model.ID
+		var status, kind string
 		var teamName, discipline string
-		err := tx.QueryRow(ctx, `SELECT i.recipient_id, i.team_id, i.sender_id, i.status, t.name, t.discipline
+		err := tx.QueryRow(ctx, `SELECT i.recipient_id, i.team_id, i.sender_id, i.status, i.kind, t.name, t.discipline, t.captain_user_id
 			FROM team_invitations i JOIN teams t ON t.id=i.team_id WHERE i.id=$1 FOR UPDATE OF i`, invID).
-			Scan(&recipient, &teamID, &sender, &status, &teamName, &discipline)
+			Scan(&recipient, &teamID, &sender, &status, &kind, &teamName, &discipline, &captain)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
 			return err
 		}
-		if recipient != userID {
+		if recipient != userID || (kind == "join_request" && captain != userID) {
 			return model.Err(403, "NOT_INVITATION_RECIPIENT", "Ответить на приглашение может только его получатель")
 		}
 		if status != "pending" {
@@ -165,9 +197,16 @@ func (s *Store) RespondInvitation(ctx context.Context, invID, userID model.ID, a
 			return err
 		}
 		if accept {
-			if _, err := tx.Exec(ctx, `INSERT INTO team_members(team_id, user_id, discipline) VALUES ($1,$2,$3)`, teamID, userID, discipline); err != nil {
+			player := recipient
+			if kind == "join_request" {
+				player = sender
+			}
+			if _, err := recruitmentPlayer(ctx, tx, teamID, player); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO team_members(team_id, user_id, discipline) VALUES ($1,$2,$3)`, teamID, player, discipline); err != nil {
 				if isUnique(err) {
-					return model.Err(409, "DISCIPLINE_CONFLICT", "Вы уже состоите в команде по этой дисциплине")
+					return model.Err(409, "ALREADY_MEMBER", "Пользователь уже состоит в этой команде")
 				}
 				return err
 			}
@@ -180,20 +219,31 @@ func (s *Store) RespondInvitation(ctx context.Context, invID, userID model.ID, a
 		if accept {
 			text = "Пользователь принял приглашение и вступил в команду «" + teamName + "»."
 		}
+		title := "Ответ на приглашение"
+		if kind == "join_request" {
+			title = "Ответ на заявку в команду"
+			text = "Капитан отклонил вашу заявку в команду «" + teamName + "»."
+			if accept {
+				text = "Капитан принял вашу заявку в команду «" + teamName + "»."
+			}
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO notifications(user_id, type, title, message, invitation_id)
-			VALUES ($1,'invitation_result','Ответ на приглашение',$2,$3)`, sender, text, invID)
+			VALUES ($1,'invitation_result',$2,$3,$4)`, sender, title, text, invID)
 		return err
 	})
 }
 
 func (s *Store) CancelInvitation(ctx context.Context, invID, userID model.ID) error {
 	return s.withTx(ctx, func(tx pgx.Tx) error {
-		var teamID, recipient model.ID
-		var status string
+		if err := lockRecruitmentTeam(ctx, tx, invID); err != nil {
+			return err
+		}
+		var teamID, recipient, sender model.ID
+		var status, kind string
 		var teamName string
-		err := tx.QueryRow(ctx, `SELECT i.team_id, i.recipient_id, i.status, t.name
+		err := tx.QueryRow(ctx, `SELECT i.team_id, i.recipient_id, i.sender_id, i.status, i.kind, t.name
 			FROM team_invitations i JOIN teams t ON t.id=i.team_id WHERE i.id=$1 FOR UPDATE OF i`, invID).
-			Scan(&teamID, &recipient, &status, &teamName)
+			Scan(&teamID, &recipient, &sender, &status, &kind, &teamName)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
@@ -204,8 +254,8 @@ func (s *Store) CancelInvitation(ctx context.Context, invID, userID model.ID) er
 		if err := tx.QueryRow(ctx, `SELECT captain_user_id FROM teams WHERE id=$1`, teamID).Scan(&captain); err != nil {
 			return err
 		}
-		if captain != userID {
-			return model.Err(403, "NOT_TEAM_CAPTAIN", "Отменить приглашение может только капитан команды")
+		if (kind == "join_request" && sender != userID) || (kind == "invitation" && captain != userID) {
+			return model.Err(403, "CANNOT_CANCEL", "У вас нет прав на отмену")
 		}
 		if status != "pending" {
 			return model.Err(409, "INVITATION_ALREADY_PROCESSED", "Приглашение уже обработано")
@@ -214,9 +264,12 @@ func (s *Store) CancelInvitation(ctx context.Context, invID, userID model.ID) er
 			return err
 		}
 		_, _ = tx.Exec(ctx, `UPDATE notifications SET read_at=COALESCE(read_at, now()) WHERE invitation_id=$1`, invID)
+		title, text := "Приглашение отменено", "Капитан команды «"+teamName+"» отменил приглашение."
+		if kind == "join_request" {
+			title, text = "Заявка отозвана", "Игрок отозвал заявку в команду «"+teamName+"»."
+		}
 		_, err = tx.Exec(ctx, `INSERT INTO notifications(user_id, type, title, message, invitation_id)
-			VALUES ($1,'invitation_result','Приглашение отменено',$2,$3)`,
-			recipient, "Капитан команды «"+teamName+"» отменил приглашение.", invID)
+			VALUES ($1,'invitation_result',$2,$3,$4)`, recipient, title, text, invID)
 		return err
 	})
 }

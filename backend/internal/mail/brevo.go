@@ -78,9 +78,13 @@ func (b *Brevo) Send(ctx context.Context, to, toName, subject, html, text string
 func CodeEmail(code, purpose string) (subject, html, text string) {
 	title := "Код подтверждения"
 	action := "подтверждения регистрации"
-	if purpose == "reset_password" {
+	switch purpose {
+	case "reset_password":
 		title = "Восстановление пароля"
 		action = "восстановления пароля"
+	case "change_email":
+		title = "Смена электронной почты"
+		action = "подтверждения нового адреса электронной почты"
 	}
 	subject = "PHYGITAL CORE — " + title
 	text = fmt.Sprintf("Ваш код для %s: %s. Код действует 15 минут.", action, code)

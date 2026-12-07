@@ -7,13 +7,24 @@ import type { User } from "../model/types";
  * Бэкенд отдаёт имя, аватар и занятые дисциплины без контактных данных.
  */
 export async function searchUsers(query: string, signal?: AbortSignal): Promise<User[]> {
+  if (!query.trim()) return [];
+  return (await loadPlayerPage(query, 1, signal)).items;
+}
+
+export async function loadPlayerPage(
+  query: string,
+  page: number,
+  signal?: AbortSignal,
+): Promise<{ items: User[]; hasMore: boolean }> {
   const value = query.trim();
-  if (value.length < 2) return [];
+  if (value && Array.from(value).length < 2) return { items: [], hasMore: false };
 
   const token = localStorage.getItem("jwt_token");
   if (!token) throw new Error("Войдите в аккаунт, чтобы найти игроков");
 
-  const response = await fetch(`${API_BASE_URL}/users/search?q=${encodeURIComponent(value)}`, {
+  const params = new URLSearchParams({ page: String(page) });
+  if (value) params.set("q", value);
+  const response = await fetch(`${API_BASE_URL}/users/search?${params}`, {
     signal,
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -22,9 +33,9 @@ export async function searchUsers(query: string, signal?: AbortSignal): Promise<
     throw new Error(error.message || "Не удалось загрузить игроков. Повторите поиск.");
   }
 
-  const data = (await response.json()) as { items?: unknown[] };
+  const data = (await response.json()) as { items?: unknown[]; hasMore?: boolean };
   const items = Array.isArray(data?.items) ? data.items : [];
-  return items
+  const players = items
     .filter((raw) => (raw as Record<string, unknown>)?.role !== "ADMIN")
     .map((raw) => {
       const dto = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -44,4 +55,5 @@ export async function searchUsers(query: string, signal?: AbortSignal): Promise<
           : [],
       };
     });
+  return { items: players, hasMore: data?.hasMore === true };
 }

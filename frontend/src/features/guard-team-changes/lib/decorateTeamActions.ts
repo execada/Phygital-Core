@@ -31,25 +31,11 @@ export function decorateTeamActions(
     leaveTeam: (id) => guard(id, () => store.leaveTeam(id)),
     assignCaptain: (id, userId) => guard(id, () => store.assignCaptain(id, userId)),
     deleteTeam: (id) => guard(id, () => store.deleteTeam(id)),
-    sendInvitation: (id, recipientId) => guard(id, () => store.sendInvitation(id, recipientId)),
-    cancelInvitation: async (id) => {
-      const invitation = store.state.invitations.find((item) => item.id === id);
-      if (invitation) return guard(invitation.teamId, () => store.cancelInvitation(id));
-      return store.cancelInvitation(id);
-    },
     deleteUser: async (id) => {
       const ids = store.state.teams
         .filter((team) => team.members.some((member) => member.id === id))
         .map((team) => team.id);
       return guardMany(ids, () => store.deleteUser(id));
-    },
-    respondInvitation: async (id, response) => {
-      const invitation = store.state.invitations.find((item) => item.id === id);
-      if (response === "accepted") {
-        if (!invitation) throw new Error("Приглашение не найдено. Обновите уведомления.");
-        return guard(invitation.teamId, () => store.respondInvitation(id, response));
-      }
-      return store.respondInvitation(id, response);
     },
     submitTournamentApplication: async (teamId, tournamentId, info) => {
       const pendingMessage = reason(teamId);

@@ -31,6 +31,16 @@ type AdminUserInput struct {
 	Password  string     `json:"password"`
 }
 
+type EmailChangeRequest struct {
+	NewEmail        string `json:"newEmail"`
+	CurrentPassword string `json:"currentPassword"`
+}
+
+type EmailChangeConfirm struct {
+	NewEmail string `json:"newEmail"`
+	Code     string `json:"code"`
+}
+
 type TournamentInput struct {
 	Name               string       `json:"name"`
 	Discipline         string       `json:"discipline"`

@@ -76,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH "+v1+"/auth/me", s.requireAuth(s.handleUpdateMe))
 	mux.HandleFunc("PUT "+v1+"/auth/me", s.requireAuth(s.handleUpdateMe))
 	mux.HandleFunc("POST "+v1+"/auth/change-password", s.requireAuth(s.handleChangePassword))
+	mux.HandleFunc("POST "+v1+"/auth/change-email/request", s.requireAuth(s.handleRequestEmailChange))
+	mux.HandleFunc("POST "+v1+"/auth/change-email/confirm", s.requireAuth(s.handleConfirmEmailChange))
 	mux.HandleFunc("POST "+v1+"/auth/logout", s.requireAuth(s.handleLogout))
 
 	// teams
@@ -91,6 +93,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+v1+"/users/search", s.requireAuth(s.handleSearchUsers))
 
 	// invitations
+	mux.HandleFunc("POST "+v1+"/teams/{id}/join-requests", s.requireAuth(s.handleCreateJoinRequest))
 	mux.HandleFunc("POST "+v1+"/invitations", s.requireAuth(s.handleCreateInvitation))
 	mux.HandleFunc("GET "+v1+"/invitations", s.requireAuth(s.handleListInvitations))
 	mux.HandleFunc("POST "+v1+"/invitations/{id}/accept", s.requireAuth(s.handleAcceptInvitation))

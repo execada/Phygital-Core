@@ -45,7 +45,7 @@ func (s *Store) CreateApplication(ctx context.Context, teamID, tournamentID, use
 		var regEnds *time.Time
 		var teamSize int
 		if err := tx.QueryRow(ctx, `SELECT name, discipline, start_at, end_at, registration_ends_at, team_size
-			FROM tournaments WHERE id=$1`, tournamentID).Scan(&tName, &tDiscipline, &start, &end, &regEnds, &teamSize); err != nil {
+			FROM tournaments WHERE id=$1 FOR UPDATE`, tournamentID).Scan(&tName, &tDiscipline, &start, &end, &regEnds, &teamSize); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -65,6 +65,9 @@ func (s *Store) CreateApplication(ctx context.Context, teamID, tournamentID, use
 		if teamSize > 0 && members != teamSize {
 			return model.Err(422, "TEAM_SIZE_MISMATCH", "В команде должно быть участников: "+itoa(teamSize)+", сейчас: "+itoa(members))
 		}
+		if err := checkApplicationOverlap(ctx, tx, tournamentID, teamID, 0); err != nil {
+			return err
+		}
 		var captainName string
 		if err := tx.QueryRow(ctx, `SELECT trim(first_name || ' ' || last_name) FROM users WHERE id=$1`, userID).Scan(&captainName); err != nil {
 			return err
@@ -77,12 +80,35 @@ func (s *Store) CreateApplication(ctx context.Context, teamID, tournamentID, use
 			}
 			return err
 		}
-		return nil
+		_, err = tx.Exec(ctx, `INSERT INTO tournament_application_members(application_id, user_id)
+			SELECT $1, user_id FROM team_members WHERE team_id=$2`, id, teamID)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.GetApplication(ctx, id)
+}
+
+// Call with the tournament row locked so concurrent applications cannot reserve the same player.
+func checkApplicationOverlap(ctx context.Context, tx pgx.Tx, tournamentID, teamID, applicationID model.ID) error {
+	var conflict bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM tournament_applications a
+		JOIN tournament_application_members entered ON entered.application_id=a.id
+		WHERE a.tournament_id=$1 AND a.team_id<>$2 AND a.status IN ('NEW','APPROVED')
+		AND entered.user_id IN (
+			SELECT user_id FROM team_members WHERE $3::bigint=0 AND team_id=$2
+			UNION ALL
+			SELECT user_id FROM tournament_application_members WHERE application_id=$3
+		))`, tournamentID, teamID, applicationID).Scan(&conflict)
+	if err != nil {
+		return err
+	}
+	if conflict {
+		return model.Err(409, "TOURNAMENT_ROSTER_OVERLAP", "Один или несколько игроков уже указаны в заявке другой команды на этот турнир")
+	}
+	return nil
 }
 
 func (s *Store) GetApplication(ctx context.Context, id model.ID) (*model.Application, error) {
@@ -162,6 +188,11 @@ func (s *Store) UpdateApplicationStatus(ctx context.Context, id model.ID, status
 		}
 		if current == status {
 			return model.Err(409, "STATUS_UNCHANGED", "Заявка уже находится в этом статусе")
+		}
+		if status != model.ApplicationRejected {
+			if err := checkApplicationOverlap(ctx, tx, tournamentID, teamID, id); err != nil {
+				return err
+			}
 		}
 		if status == model.ApplicationApproved && maxTeams > 0 {
 			var approved int

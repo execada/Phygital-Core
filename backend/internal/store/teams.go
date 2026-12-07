@@ -182,22 +182,23 @@ func (s *Store) MemberCount(ctx context.Context, teamID model.ID) (int, error) {
 }
 
 func (s *Store) AddMember(ctx context.Context, teamID, userID model.ID) error {
-	var discipline string
-	if err := s.DB.QueryRow(ctx, `SELECT discipline FROM teams WHERE id=$1`, teamID).Scan(&discipline); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
+	return s.withTx(ctx, func(tx pgx.Tx) error {
+		var discipline string
+		if err := tx.QueryRow(ctx, `SELECT discipline FROM teams WHERE id=$1 FOR UPDATE`, teamID).Scan(&discipline); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
 		}
-		return err
-	}
-	_, err := s.DB.Exec(ctx, `INSERT INTO team_members(team_id, user_id, discipline) VALUES ($1,$2,$3)`, teamID, userID, discipline)
-	if err != nil {
-		if isUnique(err) || isFK(err) {
-			return ErrConflict
+		if _, err := tx.Exec(ctx, `INSERT INTO team_members(team_id, user_id, discipline) VALUES ($1,$2,$3)`, teamID, userID, discipline); err != nil {
+			if isUnique(err) || isFK(err) {
+				return ErrConflict
+			}
+			return err
 		}
+		_, err := tx.Exec(ctx, `UPDATE teams SET updated_at=now() WHERE id=$1`, teamID)
 		return err
-	}
-	_, _ = s.DB.Exec(ctx, `UPDATE teams SET updated_at=now() WHERE id=$1`, teamID)
-	return nil
+	})
 }
 
 func (s *Store) RemoveMember(ctx context.Context, teamID, userID model.ID) error {
@@ -226,6 +227,13 @@ func (s *Store) RemoveMember(ctx context.Context, teamID, userID model.ID) error
 
 func (s *Store) AssignCaptain(ctx context.Context, teamID, userID model.ID) (*model.Team, error) {
 	err := s.withTx(ctx, func(tx pgx.Tx) error {
+		var oldCaptain model.ID
+		if err := tx.QueryRow(ctx, `SELECT captain_user_id FROM teams WHERE id=$1 FOR UPDATE`, teamID).Scan(&oldCaptain); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND user_id=$2)`, teamID, userID).Scan(&exists); err != nil {
 			return err
@@ -239,6 +247,14 @@ func (s *Store) AssignCaptain(ctx context.Context, teamID, userID model.ID) (*mo
 		}
 		if ct.RowsAffected() == 0 {
 			return ErrNotFound
+		}
+		if oldCaptain != userID {
+			_, err := tx.Exec(ctx, `WITH moved AS (
+				UPDATE team_invitations SET recipient_id=$2
+				WHERE team_id=$1 AND kind='join_request' AND status='pending' RETURNING id
+			) UPDATE notifications SET user_id=$2, read_at=NULL
+			WHERE invitation_id IN (SELECT id FROM moved) AND user_id=$3 AND type='team_invitation'`, teamID, userID, oldCaptain)
+			return err
 		}
 		return nil
 	})

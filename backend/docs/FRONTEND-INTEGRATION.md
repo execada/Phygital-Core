@@ -55,9 +55,21 @@
 | `deleteTournament` | `DELETE /tournaments/{id}` |
 | `updateTournamentApplication` | `PATCH /tournament-applications/{id}/status` |
 
+## Приглашения, уведомления и смена e-mail
+
+- Капитан выбирает игрока из `GET /users/search?q=…` и отправляет его `id` в `POST /invitations`
+  как `recipientId`. Список игроков админки для отправки не нужен. Входящие и исходящие списки
+  загружаются отдельно с `box=incoming` и `box=outgoing`.
+- `GET /notifications` возвращает активные уведомления. После `POST /notifications/read-all`
+  прочитанные записи исчезают при повторном запросе, кроме приглашений, ожидающих ответа.
+  Для истории используйте `GET /notifications?unreadOnly=false`.
+- Форма смены e-mail с JWT вызывает
+  `POST /auth/change-email/request` с `{newEmail, currentPassword}`, затем
+  `POST /auth/change-email/confirm` с `{newEmail, code}`. После успеха сохранить новый JWT и
+  обновить профиль из поля `user`. Для повторной отправки форма возвращается к вводу текущего пароля и использует первый маршрут.
+
 ## Чего в текущем UI нет, но API уже поддерживает
 
-- ввод кода подтверждения e-mail и кода сброса пароля;
 - статистика (`GET /admin/stats`) — карточки и график по дням;
 - загрузка файлов (баннер, галерея, аватар);
 - пагинация и поиск на публичных списках (API готов, UI — по согласованию);

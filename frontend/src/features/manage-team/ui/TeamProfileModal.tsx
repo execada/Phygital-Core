@@ -36,6 +36,30 @@ export function TeamProfileModal({
   const canManage = Boolean(
     user && team.members.some((member) => member.id === user.id && member.captain),
   );
+  const pending = store.state.invitations.find(
+    (item) =>
+      item.teamId === team.id &&
+      item.status === "pending" &&
+      (item.kind === "join_request" ? item.senderId : item.recipientId) === user?.id,
+  );
+  const requestJoin = async () => {
+    if (busy || !user || isMember) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (pending?.kind === "join_request") {
+        await store.cancelInvitation(pending.id);
+        notify("Заявка отозвана");
+      } else {
+        await store.requestToJoinTeam(team.id);
+        notify("Заявка отправлена капитану");
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось сохранить заявку");
+    } finally {
+      setBusy(false);
+    }
+  };
   const run = async () => {
     if (lockReason) {
       setError(lockReason);
@@ -189,9 +213,24 @@ export function TeamProfileModal({
           </Button>
         </div>
       )}
+      {user && user.role !== "ADMIN" && !isMember && (
+        <div className="team-management">
+          <GlowButton
+            onClick={() => void requestJoin()}
+            disabled={busy || Boolean(pending && pending.kind !== "join_request")}
+          >
+            {pending
+              ? pending.kind === "join_request"
+                ? "Отозвать заявку"
+                : "Приглашение в уведомлениях"
+              : "Подать заявку в команду"}
+          </GlowButton>
+          {pending?.kind === "join_request" && <p role="status">Заявка ожидает ответа капитана.</p>}
+        </div>
+      )}
       {canManage && (
         <div className="team-management">
-          <GlowButton onClick={invite} disabled={busy || Boolean(lockReason)}>
+          <GlowButton onClick={invite} disabled={busy}>
             <Plus />
             Пригласить игрока
           </GlowButton>

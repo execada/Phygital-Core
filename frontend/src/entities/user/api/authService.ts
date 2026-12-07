@@ -155,6 +155,27 @@ export const authService = {
     return (await response.json()) as AuthUser;
   },
 
+  async requestEmailChange(newEmail: string, currentPassword: string): Promise<void> {
+    const response = await fetch(`${BASE_URL}/auth/change-email/request`, {
+      method: "POST",
+      headers: jsonHeaders(true),
+      body: JSON.stringify({ newEmail, currentPassword }),
+    });
+    if (!response.ok) await fail(response, "Не удалось отправить код");
+  },
+
+  async confirmEmailChange(newEmail: string, code: string): Promise<AuthUser> {
+    const response = await fetch(`${BASE_URL}/auth/change-email/confirm`, {
+      method: "POST",
+      headers: jsonHeaders(true),
+      body: JSON.stringify({ newEmail, code }),
+    });
+    if (!response.ok) await fail(response, "Не удалось изменить почту");
+    const data = (await response.json()) as { token: string; user: AuthUser };
+    setToken(data.token);
+    return data.user;
+  },
+
   async changePassword(
     _userId: string,
     currentPassword: string,

@@ -45,6 +45,7 @@ export interface PlatformActions {
   deleteUser: (id: string) => Promise<void>;
   createTeam: (draft: TeamDraft) => Promise<void>;
   createCaptainTeam: (name: string) => Promise<Team>;
+  requestToJoinTeam: (teamId: string) => Promise<void>;
   sendInvitation: (teamId: string, recipientId: string) => Promise<void>;
   respondInvitation: (invitationId: string, response: "accepted" | "declined") => Promise<void>;
   cancelInvitation: (invitationId: string) => Promise<void>;

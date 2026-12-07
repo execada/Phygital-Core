@@ -3,11 +3,9 @@ package api
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/phygitalcore/backend/internal/mail"
 	"github.com/phygitalcore/backend/internal/model"
@@ -140,44 +138,17 @@ func (s *Server) handleVerifyEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := strings.ToLower(clean(in.Email))
-	u, err := s.store.GetUserByEmail(r.Context(), email)
+	u, err := s.store.VerifyEmailWithCode(r.Context(), email, clean(in.Code))
 	if err != nil {
-		writeError(w, model.Err(400, "INVALID_CODE", "Неверный или истёкший код"))
-		return
-	}
-	if err := s.checkCode(r.Context(), email, "verify_email", in.Code); err != nil {
 		writeError(w, err)
 		return
 	}
-	if err := s.store.SetEmailVerified(r.Context(), u.ID); err != nil {
-		writeError(w, err)
-		return
-	}
-	u, _ = s.store.GetUserByID(r.Context(), u.ID)
 	resp, err := s.issueToken(u)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	writeJSON(w, 200, resp)
-}
-
-func (s *Server) checkCode(ctx context.Context, email, purpose, code string) error {
-	c, err := s.store.ActiveCode(ctx, email, purpose)
-	if err != nil {
-		return model.Err(400, "INVALID_CODE", "Неверный или истёкший код")
-	}
-	if time.Now().After(c.ExpiresAt) {
-		return model.Err(400, "CODE_EXPIRED", "Код истёк, запросите новый")
-	}
-	if c.Attempts >= 5 {
-		return model.Err(429, "TOO_MANY_ATTEMPTS", "Слишком много попыток, запросите новый код")
-	}
-	if !security.CheckCode(c.Hash, clean(code)) {
-		_ = s.store.BumpCodeAttempts(ctx, c.ID)
-		return model.Err(400, "INVALID_CODE", "Неверный код")
-	}
-	return s.store.ConsumeCode(ctx, c.ID)
 }
 
 func (s *Server) handleResendCode(w http.ResponseWriter, r *http.Request) {
@@ -203,7 +174,7 @@ func (s *Server) handleResendCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := s.store.GetUserByEmail(r.Context(), email)
-	if err == nil {
+	if err == nil && u.Status == model.UserActive && (purpose != "verify_email" || !u.EmailVerified) {
 		code := security.GenerateCode()
 		if err := s.store.IssueCode(r.Context(), email, u.ID, purpose, security.HashCode(code), codeTTL); err != nil {
 			writeError(w, err)
@@ -225,9 +196,13 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if s.cfg.BrevoAPIKey == "" {
+		writeError(w, model.Err(503, "MAIL_UNAVAILABLE", "Отправка писем временно недоступна"))
+		return
+	}
 	email := strings.ToLower(clean(in.Email))
 	u, err := s.store.GetUserByEmail(r.Context(), email)
-	if err == nil {
+	if err == nil && u.Status == model.UserActive {
 		if cool, _ := s.store.CodeCooldown(r.Context(), email, "reset_password", time.Minute); !cool {
 			code := security.GenerateCode()
 			if err := s.store.IssueCode(r.Context(), email, u.ID, "reset_password", security.HashCode(code), codeTTL); err == nil {
@@ -259,11 +234,11 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := s.store.GetUserByEmail(r.Context(), email)
-	if err != nil {
+	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, model.Err(400, "INVALID_CODE", "Неверный или истёкший код"))
 		return
 	}
-	if err := s.checkCode(r.Context(), email, "reset_password", in.Code); err != nil {
+	if err != nil {
 		writeError(w, err)
 		return
 	}
@@ -272,7 +247,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if err := s.store.UpdatePassword(r.Context(), u.ID, hash, false); err != nil {
+	if err := s.store.ResetPasswordWithCode(r.Context(), u.ID, email, clean(in.Code), hash); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -359,6 +334,3 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDisciplines(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"items": s.cfg.Disciplines})
 }
-
-var _ = utf8.RuneCountInString
-var _ = slog.LevelInfo

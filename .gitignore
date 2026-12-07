@@ -40,3 +40,7 @@ pnpm-debug.log*
 .openai/
 .cache/
 coverage/
+
+# Database exports can contain account and production data.
+*.dump
+*.sql.gz

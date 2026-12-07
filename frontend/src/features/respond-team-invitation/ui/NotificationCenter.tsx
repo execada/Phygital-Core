@@ -40,7 +40,17 @@ export function NotificationCenter() {
     setError("");
     try {
       await store.respondInvitation(id, response);
-      notify(response === "accepted" ? "Вы присоединились к команде" : "Приглашение отклонено");
+      const request =
+        store.state.invitations.find((item) => item.id === id)?.kind === "join_request";
+      notify(
+        request
+          ? response === "accepted"
+            ? "Заявка принята"
+            : "Заявка отклонена"
+          : response === "accepted"
+            ? "Вы присоединились к команде"
+            : "Приглашение отклонено",
+      );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось обработать приглашение");
     } finally {
@@ -87,7 +97,7 @@ export function NotificationCenter() {
             <div className="notification-empty">
               <Bell />
               <b>Пока тихо</b>
-              <p>Здесь появятся приглашения и ответы игроков.</p>
+              <p>Здесь появятся приглашения, заявки в команду и ответы на них.</p>
             </div>
           ) : (
             <div className="notification-list">
@@ -96,7 +106,9 @@ export function NotificationCenter() {
                   (entry) => entry.id === item.invitationId,
                 );
                 const actionable =
-                  invitation?.status === "pending" && invitation.recipientId === user.id;
+                  item.type === "team_invitation" &&
+                  invitation?.status === "pending" &&
+                  invitation.recipientId === user.id;
                 return (
                   <article className={!item.read ? "unread" : ""} key={item.id}>
                     <div>

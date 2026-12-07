@@ -6,18 +6,37 @@ import (
 	"github.com/phygitalcore/backend/internal/model"
 )
 
-func (s *Store) ListNotifications(ctx context.Context, userID model.ID, unreadOnly bool, page, limit int) (*model.List[model.Notification], error) {
+type NotificationView int
+
+const (
+	NotificationsActive NotificationView = iota
+	NotificationsUnread
+	NotificationsHistory
+)
+
+const pendingInvitation = `type='team_invitation' AND EXISTS (
+	SELECT 1 FROM team_invitations i WHERE i.id=notifications.invitation_id
+	AND i.recipient_id=notifications.user_id AND i.status='pending')`
+
+// Missing or resolved invitations must not leave unread entries behind.
+const unreadNotification = `read_at IS NULL AND (type<>'team_invitation' OR (` + pendingInvitation + `))`
+
+func (s *Store) ListNotifications(ctx context.Context, userID model.ID, view NotificationView, page, limit int) (*model.List[model.Notification], error) {
 	page, limit, offset := normalizePage(page, limit)
 	where := `WHERE user_id=$1`
-	if unreadOnly {
-		where += ` AND read_at IS NULL`
+	switch view {
+	case NotificationsActive:
+		// The bell marks everything read on open, but pending invitations still need a reply.
+		where += ` AND ((` + unreadNotification + `) OR (` + pendingInvitation + `))`
+	case NotificationsUnread:
+		where += ` AND ` + unreadNotification
 	}
 	var total int
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM notifications `+where, userID).Scan(&total); err != nil {
 		return nil, err
 	}
 	rows, err := s.DB.Query(ctx, `SELECT id, user_id, type, title, message, (read_at IS NOT NULL), invitation_id, application_id, created_at
-		FROM notifications `+where+` ORDER BY created_at DESC LIMIT $2 OFFSET $3`, userID, limit, offset)
+		FROM notifications `+where+` ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`, userID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +54,7 @@ func (s *Store) ListNotifications(ctx context.Context, userID model.ID, unreadOn
 
 func (s *Store) UnreadCount(ctx context.Context, userID model.ID) (int, error) {
 	var n int
-	err := s.DB.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE user_id=$1 AND read_at IS NULL`, userID).Scan(&n)
+	err := s.DB.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE user_id=$1 AND `+unreadNotification, userID).Scan(&n)
 	return n, err
 }
 
@@ -51,7 +70,7 @@ func (s *Store) MarkNotificationRead(ctx context.Context, userID, id model.ID) e
 }
 
 func (s *Store) MarkAllNotificationsRead(ctx context.Context, userID model.ID) (int64, error) {
-	ct, err := s.DB.Exec(ctx, `UPDATE notifications SET read_at=now() WHERE user_id=$1 AND read_at IS NULL`, userID)
+	ct, err := s.DB.Exec(ctx, `UPDATE notifications SET read_at=now() WHERE user_id=$1 AND `+unreadNotification, userID)
 	if err != nil {
 		return 0, err
 	}
