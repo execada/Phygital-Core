@@ -63,12 +63,12 @@ jobs:
           bash scripts/test-deploy-readiness.sh
           bash scripts/test-publish-release.sh
       - name: Stage API files
-        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
         run: |
           mkdir -p "$RUNNER_TEMP/phygital-api-release"
           cp /tmp/phygital-api docker-compose.yml Dockerfile.runtime deploy/publish-release.sh "$RUNNER_TEMP/phygital-api-release/"
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
         with:
           name: phygital-api-release
           path: ${{ runner.temp }}/phygital-api-release/
@@ -99,10 +99,10 @@ jobs:
           NEXT_PUBLIC_API_URL: ${{ vars.PRODUCTION_API_ORIGIN || 'https://api.80.71.226.126.nip.io' }}/api/v1
       - name: Build and smoke-test the frontend image
         env:
-          SAVE_IMAGE: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy }}
+          SAVE_IMAGE: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) }}
         run: bash scripts/package-deploy.sh "$GITHUB_SHA" "$RUNNER_TEMP/phygital-frontend-release"
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
         with:
           name: phygital-frontend-release
           path: ${{ runner.temp }}/phygital-frontend-release/
@@ -111,7 +111,7 @@ jobs:
           retention-days: 3
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
     needs: [build, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 25
