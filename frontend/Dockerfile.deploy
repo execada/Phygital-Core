@@ -5,6 +5,8 @@ RUN npm install --no-audit --no-fund --save-exact wrangler@4.92.0 \
     && npm cache clean --force \
     && install -d -o node -g node /run/phygital
 COPY dist/ ./dist/
+# Wrangler writes temporary bundles next to dist/server/wrangler.json.
+RUN install -d -o node -g node -m 0750 /app/dist/server/.wrangler /app/dist/server/.wrangler/tmp
 ENV CLOUDFLARE_CF_FETCH_ENABLED=false \
     WRANGLER_SEND_METRICS=false \
     WRANGLER_WRITE_LOGS=false \
