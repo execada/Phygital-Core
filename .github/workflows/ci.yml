@@ -141,14 +141,33 @@ jobs:
           FRONTEND_PORT: ${{ vars.PRODUCTION_FRONTEND_PORT }}
         run: |
           set -euo pipefail
-          : "${SSH_KEY:?Missing SSH_KEY}" "${SSH_KNOWN_HOSTS:?Missing SSH_KNOWN_HOSTS}"
-          [[ $SSH_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ && $SSH_USER =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]
-          [[ $SSH_PORT =~ ^[1-9][0-9]{0,4}$ ]] && ((SSH_PORT <= 65535))
-          [[ $API_ORIGIN =~ ^https://[A-Za-z0-9.-]+$ && $SITE_ORIGIN =~ ^https://[A-Za-z0-9.-]+$ ]]
-          [[ -z $FRONTEND_PORT || $FRONTEND_PORT =~ ^[1-9][0-9]{0,4}$ ]]
-          [[ $GITHUB_SHA =~ ^[0-9a-f]{40}$ ]]
+          fail() {
+            printf '::error::%s\n' "$1" >&2
+            exit 1
+          }
+          [[ -n $SSH_KEY ]] || fail 'Missing SSH_KEY in the production environment'
+          [[ -n $SSH_KNOWN_HOSTS ]] || fail 'Missing SSH_KNOWN_HOSTS in the production environment'
+          [[ $SSH_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || fail 'Invalid SSH_HOST: enter an IP or hostname without ssh://, user, port or whitespace'
+          [[ $SSH_USER =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]] || fail 'Invalid SSH_USER: enter only the server username, without whitespace'
+          if ! [[ $SSH_PORT =~ ^[1-9][0-9]{0,4}$ ]] || (( SSH_PORT > 65535 )); then
+            fail 'Invalid SSH_PORT: enter an integer from 1 to 65535 without whitespace or leading zeros'
+          fi
+          [[ $API_ORIGIN =~ ^https://[A-Za-z0-9.-]+$ ]] || fail 'Invalid PRODUCTION_API_ORIGIN: expected an HTTPS origin without a path or trailing slash'
+          [[ $SITE_ORIGIN =~ ^https://[A-Za-z0-9.-]+$ ]] || fail 'Invalid PRODUCTION_SITE_ORIGIN: expected an HTTPS origin without a path or trailing slash'
+          if [[ -n $FRONTEND_PORT ]]; then
+            if ! [[ $FRONTEND_PORT =~ ^[1-9][0-9]{0,4}$ ]] || (( FRONTEND_PORT > 65535 )); then
+              fail 'Invalid PRODUCTION_FRONTEND_PORT: enter an integer from 1 to 65535 or leave it unset'
+            fi
+          fi
+          [[ $GITHUB_SHA =~ ^[0-9a-f]{40}$ ]] || fail 'Invalid GITHUB_SHA: expected a full commit SHA'
+          [[ -s frontend-image.bytes && -s frontend-image.tar.gz ]] || fail 'Frontend image artifact is missing or empty'
+          image_bytes=$(cat frontend-image.bytes)
+          [[ $image_bytes =~ ^[1-9][0-9]{0,11}$ ]] || fail 'Invalid frontend-image.bytes in the release artifact'
+          staged_bytes=$(wc -c < frontend-image.tar.gz)
+          # Leave space for the upload, image load, API build and database backup.
+          min_bytes=$((staged_bytes + 2 * image_bytes + 536870912))
           umask 077
-          ssh_dir=$(mktemp -d)
+          ssh_dir=$(mktemp -d) || fail 'Could not create a temporary directory for SSH credentials'
           stage=''
           target="$SSH_USER@$SSH_HOST"
           opts=(-i "$ssh_dir/key" -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
@@ -162,14 +181,21 @@ jobs:
           printf '%s\n' "$SSH_KEY" > "$ssh_dir/key"
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
           unset SSH_KEY SSH_KNOWN_HOSTS
-          image_bytes=$(cat frontend-image.bytes)
-          [[ $image_bytes =~ ^[1-9][0-9]{0,11}$ ]]
-          staged_bytes=$(wc -c < frontend-image.tar.gz)
-          # Leave space for the upload, image load, API build and database backup.
-          min_bytes=$((staged_bytes + 2 * image_bytes + 536870912))
-          stage=$(ssh "${opts[@]}" -p "$SSH_PORT" -- "$target" "test -s /opt/phygital/.env && test \"\$(df -PB1 /opt/phygital | awk 'NR==2 {print \$4}')\" -ge '$min_bytes' || { echo 'Missing .env or insufficient space for release' >&2; exit 1; }; mktemp -d /opt/phygital/.ci-release.XXXXXXXX")
-          [[ $stage =~ ^/opt/phygital/\.ci-release\.[A-Za-z0-9]+$ ]]
+          echo 'Checking SSH access and available disk space'
+          if ! stage=$(ssh "${opts[@]}" -p "$SSH_PORT" -- "$target" "
+            test -s /opt/phygital/.env || { echo 'Missing or empty /opt/phygital/.env' >&2; exit 1; }
+            available=\$(df -PB1 /opt/phygital | awk 'NR==2 {print \$4}')
+            if ! test \"\$available\" -ge '$min_bytes'; then
+              printf 'Insufficient space for release: available %s bytes, required %s bytes\\n' \"\$available\" '$min_bytes' >&2
+              exit 1
+            fi
+            mktemp -d /opt/phygital/.ci-release.XXXXXXXX"); then
+            fail 'Could not prepare the release directory over SSH; see the preceding error'
+          fi
+          [[ $stage =~ ^/opt/phygital/\.ci-release\.[A-Za-z0-9]+$ ]] || fail 'SSH returned an unexpected staging path'
           files=(phygital-api docker-compose.yml Dockerfile.runtime publish-release.sh frontend-image.bytes frontend-image.tar.gz)
           sha256sum "${files[@]}" > SHA256SUMS
+          echo 'Uploading release artifacts'
           scp "${opts[@]}" -P "$SSH_PORT" -q -- "${files[@]}" SHA256SUMS "$target:$stage/"
+          echo 'Publishing API and frontend'
           ssh "${opts[@]}" -p "$SSH_PORT" -- "$target" "cd '$stage' && sha256sum -c SHA256SUMS && bash publish-release.sh '$stage' '$GITHUB_SHA' '$API_ORIGIN' '$SITE_ORIGIN' '$FRONTEND_PORT'"
