@@ -17,6 +17,16 @@ type ProfileInput struct {
 	Avatar    string `json:"avatar"`
 }
 
+type ProfilePatch struct {
+	FirstName *string `json:"firstName"`
+	LastName  *string `json:"lastName"`
+	Phone     *string `json:"phone"`
+	Telegram  *string `json:"telegram"`
+	BirthDate *string `json:"birthDate"`
+	Bio       *string `json:"bio"`
+	Avatar    *string `json:"avatar"`
+}
+
 type AdminUserInput struct {
 	FirstName string     `json:"firstName"`
 	LastName  string     `json:"lastName"`

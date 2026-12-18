@@ -1,13 +1,62 @@
 "use client";
 
+import { DisciplineField } from "@/shared/ui/DisciplineField";
 import { Button } from "@/shared/ui/Button";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Plus, RefreshCw, Search, UserRound, X } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { Plus, Search, UserRound, X } from "lucide-react";
 import { Modal } from "@/shared/ui/Modal";
 import { SecondaryButton } from "@/shared/ui/Button";
-import { usePlatformStore } from "@/entities/platform";
+import { Pager } from "@/shared/ui/Pagination";
+import type { User } from "@/entities/user";
+import { useCatalogPage, usePlatformStore } from "@/entities/platform";
 
-type SearchState = "idle" | "loading" | "results" | "empty" | "error";
+function PlayerPicker({ exclude, choose }: { exclude: string[]; choose: (user: User) => void }) {
+  const [query, setQuery] = useState("");
+  const { state } = usePlatformStore();
+  const { page, pages, setPage, error, loaded } = useCatalogPage("users", query, "USER");
+  const users = state.users.filter(
+    (user) => !exclude.includes(user.id) && user.status !== "BLOCKED",
+  );
+  return (
+    <>
+      <label>
+        <Search />
+        <input
+          aria-label="Поиск зарегистрированных пользователей"
+          autoFocus
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setPage(1);
+          }}
+          placeholder="Имя, фамилия, email или телефон"
+        />
+      </label>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !loaded ? (
+        <p>Поиск пользователей…</p>
+      ) : !users.length ? (
+        <p>Нет доступных игроков на этой странице.</p>
+      ) : (
+        <div className="search-results">
+          {users.map((user) => (
+            <button type="button" key={user.id} onClick={() => choose(user)}>
+              <UserRound />
+              <span>
+                <b>
+                  {user.firstName} {user.lastName}
+                </b>
+                <small>{user.email}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      <Pager page={page} pages={pages} onChange={setPage} />
+    </>
+  );
+}
 
 export function TeamBuilderModal({
   onClose,
@@ -16,75 +65,35 @@ export function TeamBuilderModal({
   onClose: () => void;
   onCreated: () => void;
 }) {
-  const { state, createTeam } = usePlatformStore();
+  const { createTeam } = usePlatformStore();
   const [name, setName] = useState("");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [players, setPlayers] = useState<User[]>([]);
+  const selectedIds = players.map((item) => item.id);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [captainId, setCaptainId] = useState("");
-  const [query, setQuery] = useState("");
-  const [searchState, setSearchState] = useState<SearchState>("idle");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  // Теперь результаты берутся из глобального state (с Java-сервера), а не из локальной БД
-  const results = useMemo(
-    () =>
-      state.users.filter((user) => {
-        const haystack =
-          `${user.firstName} ${user.lastName} ${user.email} ${user.phone || ""}`.toLowerCase();
-        return (
-          user.role !== "ADMIN" &&
-          !selectedIds.includes(user.id) &&
-          haystack.includes(query.trim().toLowerCase())
-        );
-      }),
-    [query, selectedIds, state.users],
-  );
-
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null),
-    sequence = useRef(0);
-
-  useEffect(
-    () => () => {
-      sequence.current++;
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
-
-  // Упрощенная функция поиска: просто ждем 450мс и показываем результаты из results
-  const search = (value: string) => {
-    setQuery(value);
-    if (!value.trim()) {
-      setSearchState("idle");
-      return;
-    }
-    setSearchState("loading");
-
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      // Если в results что-то есть — показываем, иначе empty
-      setSearchState(results.length > 0 ? "results" : "empty");
-    }, 450);
-  };
-
-  const choose = (id: string) => {
-    if (selectedIds.includes(id)) return;
-    setSelectedIds((previous) => [...previous, id]);
+  const choose = (user: User) => {
+    if (selectedIds.includes(user.id)) return;
+    setPlayers((previous) => [...previous, user]);
     setPickerOpen(false);
-    setQuery("");
   };
   const remove = (id: string) => {
-    setSelectedIds((previous) => previous.filter((value) => value !== id));
+    setPlayers((previous) => previous.filter((value) => value.id !== id));
     if (captainId === id) setCaptainId("");
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    const discipline = String(
+      new FormData(event.currentTarget as HTMLFormElement).get("discipline") ?? "",
+    );
+    if (!discipline) return setError("Выберите дисциплину");
     setBusy(true);
     setError("");
     try {
-      await createTeam({ name, playerIds: selectedIds, captainId });
+      await createTeam({ name, discipline, playerIds: selectedIds, captainId });
       onCreated();
       onClose();
     } catch (reason) {
@@ -111,12 +120,13 @@ export function TeamBuilderModal({
             maxLength={80}
           />
         </label>
+        <DisciplineField />
         <fieldset>
           <legend>
             Свободные слоты игроков <b className="required">*</b>
           </legend>
           <div className="dynamic-players">
-            {Array.from({ length: 5 }, (_, index) => {
+            {Array.from({ length: Math.max(5, players.length + 1) }, (_, index) => {
               const id = selectedIds[index];
               if (!id)
                 return (
@@ -126,15 +136,13 @@ export function TeamBuilderModal({
                     key={`empty-${index}`}
                     onClick={() => {
                       setPickerOpen(true);
-                      setSearchState("idle");
-                      setQuery("");
                     }}
                   >
                     <Plus />
                     <span>Свободный слот {index + 1}</span>
                   </button>
                 );
-              const user = state.users.find((item) => item.id === id)!;
+              const user = players.find((item) => item.id === id)!;
               return (
                 <div className="player-slot filled" key={id}>
                   <span>
@@ -169,47 +177,7 @@ export function TeamBuilderModal({
             >
               <X />
             </button>
-            <label>
-              <Search />
-              <input
-                aria-label="Поиск зарегистрированных пользователей"
-                autoFocus
-                value={query}
-                onChange={(event) => search(event.target.value)}
-                placeholder="Имя, фамилия, email или телефон"
-              />
-            </label>
-            {searchState === "idle" && <p>Начните вводить данные пользователя.</p>}
-            {searchState === "loading" && <p className="loading-line">Поиск пользователей…</p>}
-            {searchState === "empty" && <p>Ничего не найдено.</p>}
-            {searchState === "error" && (
-              <div>
-                <p className="form-error">Не удалось загрузить пользователей.</p>
-                <Button
-                  variant="secondary"
-                  type="button"
-                  className="secondary"
-                  onClick={() => search(query)}
-                >
-                  <RefreshCw /> Повторить
-                </Button>
-              </div>
-            )}
-            {searchState === "results" && (
-              <div className="search-results">
-                {results.map((user) => (
-                  <button type="button" key={user.id} onClick={() => choose(user.id)}>
-                    <UserRound />
-                    <span>
-                      <b>
-                        {user.firstName} {user.lastName}
-                      </b>
-                      <small>{user.email}</small>
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
+            <PlayerPicker choose={choose} exclude={selectedIds} />
           </section>
         )}
         <label>
@@ -217,7 +185,7 @@ export function TeamBuilderModal({
           <select value={captainId} onChange={(event) => setCaptainId(event.target.value)} required>
             <option value="">Выберите игрока из состава</option>
             {selectedIds.map((id) => {
-              const user = state.users.find((item) => item.id === id)!;
+              const user = players.find((item) => item.id === id)!;
               return (
                 <option value={id} key={id}>
                   {user.firstName} {user.lastName}

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -26,6 +27,8 @@ type Config struct {
 	Location       *time.Location
 	Disciplines    []string
 	MaxUploadMB    int64
+	UploadQuotaMB  int64
+	TrustedProxies []netip.Prefix
 	MetricsToken   string
 }
 
@@ -45,6 +48,7 @@ func Load() (*Config, error) {
 		RequireVerify:  getBool("REQUIRE_EMAIL_VERIFICATION", true),
 		AdminEmail:     strings.ToLower(strings.TrimSpace(get("ADMIN_EMAIL", ""))),
 		AdminPassword:  get("ADMIN_PASSWORD", ""),
+		UploadQuotaMB:  int64(getInt("UPLOAD_QUOTA_MB", 10240)),
 		MaxUploadMB:    int64(getInt("MAX_UPLOAD_MB", 10)),
 		MetricsToken:   get("METRICS_TOKEN", ""),
 		Disciplines:    split(get("DISCIPLINES", "Фиджитал-спорт,Киберспорт,Фиджитал-баскетбол,Фиджитал-футбол,Гонки,VR")),
@@ -54,6 +58,16 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("load timezone: %w", err)
 	}
 	c.Location = loc
+	for _, cidr := range split(os.Getenv("TRUSTED_PROXY_CIDRS")) {
+		prefix, err := netip.ParsePrefix(cidr)
+		if err != nil || prefix.Bits() == 0 {
+			return nil, fmt.Errorf("invalid TRUSTED_PROXY_CIDRS entry %q", cidr)
+		}
+		c.TrustedProxies = append(c.TrustedProxies, prefix)
+	}
+	if c.MaxUploadMB < 1 || c.MaxUploadMB > 1024 || c.UploadQuotaMB < c.MaxUploadMB || c.UploadQuotaMB > 1<<40 {
+		return nil, fmt.Errorf("invalid upload size or quota")
+	}
 	if c.DatabaseURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")
 	}

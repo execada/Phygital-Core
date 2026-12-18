@@ -1,3 +1,4 @@
+import { getToken } from "@/shared/session";
 import { API_BASE_URL } from "@/shared/config";
 import { type PlatformActions } from "../model/types";
 import { type InvitationStatus } from "@/entities/team-invitation/@x/platform";
@@ -12,7 +13,6 @@ export function createInvitationActions(
 > {
   const { state, signedInUser, mutate, withLog, fullName } = context;
 
-  const getToken = () => localStorage.getItem("jwt_token");
   const BASE_URL = API_BASE_URL;
 
   return {

@@ -1,11 +1,12 @@
 "use client";
+import { Pager } from "@/shared/ui/Pagination";
 
 import { Button } from "@/shared/ui/Button";
 import { useState } from "react";
 import { Check, Eye, PenLine, Plus, Trash2, UserMinus } from "lucide-react";
 import { type Team } from "@/entities/team";
 import { TeamBuilderModal } from "@/features/create-team";
-import { usePlatformStore } from "@/entities/platform";
+import { usePlatformStore, useCatalogPage } from "@/entities/platform";
 import { AdminPageHeader } from "@/shared/ui/SectionHeader";
 import { Badge } from "@/shared/ui/Badge";
 import { DataTable } from "@/shared/ui/DataTable";
@@ -30,9 +31,15 @@ export function TeamsAdmin() {
     [confirm, setConfirm] = useState<"team" | string | null>(null);
   const selected = store.state.teams.find((item) => item.id === selectedSnapshot?.id) ?? null;
   const lockReason = useTeamLock(selected?.id ?? "");
-  const teams = store.state.teams.filter((team) =>
-    team.name.toLowerCase().includes(search.toLowerCase()),
-  );
+  const {
+    page,
+    pages,
+    setPage,
+    total,
+    error: listError,
+    refresh,
+  } = useCatalogPage("teams", search);
+  const teams = store.state.teams;
   return (
     <>
       <AdminPageHeader
@@ -46,16 +53,20 @@ export function TeamsAdmin() {
       />
       <AdminFilters
         search={search}
-        setSearch={setSearch}
+        setSearch={(value) => {
+          setSearch(value);
+          setPage(1);
+        }}
         onReset={() => {
           setSearch("");
+          setPage(1);
         }}
       />
       {
         <DataTable
           headers={["Название", "Капитан", "Состав", "Действия"]}
           rows={teams.map((team) => [
-            team.name,
+            [team.name, team.discipline].join(" · "),
             team.members.find((member) => member.captain)?.name ?? "—",
             `${team.members.length} игрока`,
             <button
@@ -69,11 +80,23 @@ export function TeamsAdmin() {
           ])}
         />
       }
+      <Pager page={page} pages={pages} onChange={setPage} />
+      <p role="status">{listError || "Найдено команд — " + total}</p>
       <ActionError message={error} />
       {create && (
         <TeamBuilderModal
           onClose={() => setCreate(false)}
-          onCreated={() => void run("team-create", async () => {}, "Команда создана")}
+          onCreated={() =>
+            void run(
+              "team-create",
+              async () => {
+                setPage(1);
+                setSearch("");
+                refresh();
+              },
+              "Команда создана",
+            )
+          }
         />
       )}{" "}
       {selected && (
@@ -138,7 +161,6 @@ export function TeamsAdmin() {
       {addMember && selected && (
         <AddMemberModal
           team={store.state.teams.find((team) => team.id === selected.id) ?? selected}
-          users={store.state.users} // <-- ВОТ ОТСЮДА БЕРУТСЯ ЮЗЕРЫ
           close={() => setAddMember(false)}
           save={(userId) =>
             void run(
@@ -186,7 +208,10 @@ export function TeamsAdmin() {
             ).then((ok) => {
               if (!ok) return;
               setConfirm(null);
-              if (confirm === "team") setSelected(null);
+              if (confirm === "team") {
+                setSelected(null);
+                refresh();
+              }
             })
           }
           busy={busy === "team-danger"}

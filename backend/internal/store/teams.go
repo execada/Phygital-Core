@@ -63,13 +63,18 @@ func (s *Store) teamMembers(ctx context.Context, ids []model.ID) (map[model.ID][
 	if len(ids) == 0 {
 		return out, nil
 	}
+	// Resolve only the users in this page of rosters. A plain join can scan
+	// the entire user directory for each page when the planner prefers a hash join.
 	rows, err := s.DB.Query(ctx, `SELECT tm.team_id, u.id, u.first_name, u.last_name, u.avatar_url,
 		(tm.user_id = t.captain_user_id), tm.joined_at
 		FROM team_members tm
-		JOIN users u ON u.id=tm.user_id
+		JOIN LATERAL (
+          SELECT id, first_name, last_name, avatar_url
+          FROM users WHERE id=tm.user_id LIMIT 1
+        ) u ON true
 		JOIN teams t ON t.id=tm.team_id
 		WHERE tm.team_id = ANY($1)
-		ORDER BY (tm.user_id = t.captain_user_id) DESC, tm.joined_at`, ids)
+		ORDER BY (tm.user_id = t.captain_user_id) DESC, tm.joined_at, tm.user_id`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +100,7 @@ func (s *Store) ListTeams(ctx context.Context, discipline, search string, page, 
 	}
 	if search != "" {
 		args = append(args, "%"+strings.ToLower(search)+"%")
-		where += ` AND lower(t.name) LIKE $` + itoa(len(args))
+		where += ` AND (lower(t.name) LIKE $` + itoa(len(args)) + ` OR lower(t.discipline) LIKE $` + itoa(len(args)) + `)`
 	}
 	var total int
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM teams t `+where, args...).Scan(&total); err != nil {
@@ -103,10 +108,18 @@ func (s *Store) ListTeams(ctx context.Context, discipline, search string, page, 
 	}
 	args = append(args, limit, offset)
 	rows, err := s.DB.Query(ctx, `SELECT t.id, t.name, t.discipline, t.captain_user_id, t.created_at, t.updated_at
-		FROM teams t `+where+` ORDER BY t.created_at DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
+		FROM teams t `+where+` ORDER BY t.created_at DESC, t.id DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
 	if err != nil {
 		return nil, err
 	}
+	teams, err := s.collectTeams(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	return &model.List[model.Team]{Items: teams, Meta: model.PageMeta{Total: total, Page: page, Limit: limit}}, nil
+}
+
+func (s *Store) collectTeams(ctx context.Context, rows pgx.Rows) ([]model.Team, error) {
 	teams := []model.Team{}
 	ids := []model.ID{}
 	for rows.Next() {
@@ -138,7 +151,7 @@ func (s *Store) ListTeams(ctx context.Context, discipline, search string, page, 
 			}
 		}
 	}
-	return &model.List[model.Team]{Items: teams, Meta: model.PageMeta{Total: total, Page: page, Limit: limit}}, nil
+	return teams, nil
 }
 
 func (s *Store) UpdateTeamName(ctx context.Context, id model.ID, name string) (*model.Team, error) {
@@ -292,29 +305,11 @@ func (s *Store) LeaveTeam(ctx context.Context, teamID, userID model.ID) (deleted
 }
 
 func (s *Store) TeamsOfUser(ctx context.Context, userID model.ID) ([]model.Team, error) {
-	rows, err := s.DB.Query(ctx, `SELECT t.id FROM teams t JOIN team_members tm ON tm.team_id=t.id WHERE tm.user_id=$1 ORDER BY t.created_at`, userID)
+	rows, err := s.DB.Query(ctx, `SELECT t.id,t.name,t.discipline,t.captain_user_id,t.created_at,t.updated_at FROM teams t JOIN team_members tm ON tm.team_id=t.id WHERE tm.user_id=$1 ORDER BY t.created_at,t.id`, userID)
 	if err != nil {
 		return nil, err
 	}
-	var ids []model.ID
-	for rows.Next() {
-		var id model.ID
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	out := make([]model.Team, 0, len(ids))
-	for _, id := range ids {
-		t, err := s.GetTeam(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *t)
-	}
-	return out, nil
+	return s.collectTeams(ctx, rows)
 }
 
 func (s *Store) CreateTeamWithMembers(ctx context.Context, name, discipline string, captain model.ID, members []model.ID) (*model.Team, error) {

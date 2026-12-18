@@ -17,20 +17,23 @@ export function EditProfileForm({
   const { notify } = useApp();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [form, setForm] = useState(() => ({
+  const [initialForm] = useState(() => ({
     firstName: user?.firstName ?? "",
     lastName: user?.lastName ?? "",
     phone: user?.phone ?? "",
     birthDate: user?.birthDate ?? "",
     bio: user?.bio ?? "",
   }));
+  const [form, setForm] = useState(initialForm);
   const saveProfile = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await updateProfile(form);
+      const fields = Object.keys(form) as (keyof typeof form)[];
+      const patch = Object.fromEntries(fields.filter((key) => form[key] !== initialForm[key]).map((key) => [key, form[key]]));
+      if (Object.keys(patch).length) await updateProfile(patch);
       notify("Профиль сохранён");
       onSaved();
     } catch (reason) {
@@ -89,7 +92,7 @@ export function EditProfileForm({
         />
         <small>{form.bio.length}/300</small>
       </label>
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       <div className="form-actions">
         <Button variant="secondary" type="button" className="secondary" onClick={() => onCancel()}>
           Отмена

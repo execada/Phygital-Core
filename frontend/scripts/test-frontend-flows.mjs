@@ -11,6 +11,8 @@ const outfile = path.join(directory, "services.mjs");
 await build({
   stdin: {
     contents: `
+    export {editorDateTime,toInstant} from "./src/shared/datetime";
+    export {createTeamActions} from "./src/entities/platform/api/teamActions";
     export {createInvitationActions} from "./src/entities/platform/api/invitationActions";
     export {createNotificationActions} from "./src/entities/platform/api/notificationActions";
     export {loadPlayerPage, searchUsers} from "./src/entities/user/api/searchUsers";
@@ -33,6 +35,7 @@ globalThis.localStorage = {
   setItem: (key, value) => memory.set(key, String(value)),
   removeItem: (key) => memory.delete(key),
 };
+globalThis.sessionStorage = { getItem: () => null };
 globalThis.window = Object.assign(new EventTarget(), { localStorage });
 localStorage.setItem("jwt_token", "test-token");
 const api = await import(pathToFileURL(outfile).href);
@@ -107,6 +110,39 @@ async function rejects(action, pattern) {
   await assert.rejects(action, pattern);
   checks++;
 }
+
+const zone = process.env.TZ;
+try {
+  for (const [tz, expected] of [
+    ["Asia/Yekaterinburg", "07:00"],
+    ["Europe/Moscow", "09:00"],
+    ["UTC", "12:00"],
+  ]) {
+    process.env.TZ = tz;
+    const instant = api.toInstant("2028-01-21T12:00");
+    check(instant, "2028-01-21T" + expected + ":00.000Z");
+    check(api.editorDateTime(instant), "2028-01-21T12:00");
+  }
+  process.env.TZ = "America/New_York";
+  assert.throws(() => api.toInstant("2026-03-08T02:30"), /время/);
+  checks++;
+  assert.throws(() => api.toInstant(""), /время/);
+  checks++;
+} finally {
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
+}
+handler = () => json({ ...team, id: "11", discipline: "Гонки" }, 201);
+const extraTeam = await api.createTeamActions(context(captain)).createCaptainTeam("Beta", "Гонки");
+check(JSON.parse(calls.at(-1).body), { name: "Beta", discipline: "Гонки" });
+check(extraTeam.discipline, "Гонки");
+check(state.teams.length, 2);
+handler = () => json({ deleted: true });
+await api.createTeamActions(context(captain)).leaveTeam("11");
+check(
+  state.teams.map((t) => t.id),
+  ["10"],
+);
 
 // Found API users must be invitable without a private /admin/users directory.
 handler = () => json(invitation, 201);
@@ -243,13 +279,16 @@ await rejects(() => api.searchUsers("Иван"), /временно недост�
 // The unfiltered catalog opens at once and can request subsequent pages.
 handler = () => json({ items: [{ ...player, id: 2 }], hasMore: true });
 const catalog = await api.loadPlayerPage(" ", 1);
-check(catalog.items.map((item) => item.id), ["2"]);
+check(
+  catalog.items.map((item) => item.id),
+  ["2"],
+);
 check(catalog.hasMore, true);
-check(new URL(calls.at(-1).url).searchParams.has("q"), false);
+check(new URL(calls.at(-1).url, "http://127.0.0.1").searchParams.has("q"), false);
 handler = () => json({ items: [], hasMore: false });
 check(await api.loadPlayerPage("Иван", 2), { items: [], hasMore: false });
-check(new URL(calls.at(-1).url).searchParams.get("page"), "2");
-check(new URL(calls.at(-1).url).searchParams.get("q"), "Иван");
+check(new URL(calls.at(-1).url, "http://127.0.0.1").searchParams.get("page"), "2");
+check(new URL(calls.at(-1).url, "http://127.0.0.1").searchParams.get("q"), "Иван");
 
 // Optional blocks preserve old documents and partner page settings without touching backend.
 const tournament = {

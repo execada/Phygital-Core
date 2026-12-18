@@ -110,23 +110,9 @@ func CheckCode(hash, code string) bool {
 func GenerateCode() string {
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {
-		return fmt.Sprintf("%06d", time.Now().UnixNano()%1000000)
+		panic("crypto/rand unavailable")
 	}
 	return fmt.Sprintf("%06d", n.Int64())
-}
-
-func GeneratePassword(length int) string {
-	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
-	out := make([]byte, length)
-	for i := range out {
-		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
-		if err != nil {
-			out[i] = alphabet[i%len(alphabet)]
-			continue
-		}
-		out[i] = alphabet[n.Int64()]
-	}
-	return string(out)
 }
 
 func randomHex(n int) string {

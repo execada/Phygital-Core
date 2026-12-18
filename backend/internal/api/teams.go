@@ -213,7 +213,7 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.store.AddMember(r.Context(), id, in.UserID); err != nil {
 		if errors.Is(err, store.ErrConflict) {
-			writeError(w, model.Err(409, "MEMBER_CONFLICT", "Пользователь уже состоит в этой команде или в команде по этой дисциплине"))
+			writeError(w, model.Err(409, "MEMBER_CONFLICT", "Пользователь уже состоит в этой команде"))
 			return
 		}
 		writeError(w, err)

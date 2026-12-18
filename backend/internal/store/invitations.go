@@ -150,7 +150,7 @@ func (s *Store) ListInvitations(ctx context.Context, userID model.ID, box, statu
 		return nil, err
 	}
 	args = append(args, limit, offset)
-	rows, err := s.DB.Query(ctx, `SELECT `+invitationColumns+` `+base+` ORDER BY i.created_at DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
+	rows, err := s.DB.Query(ctx, `SELECT `+invitationColumns+` `+base+` ORDER BY i.created_at DESC, i.id DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
 	if err != nil {
 		return nil, err
 	}

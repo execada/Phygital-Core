@@ -1,9 +1,10 @@
 "use client";
+import { Pager } from "@/shared/ui/Pagination";
 
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, Plus, Search, UsersRound } from "lucide-react";
-import { usePlatformStore } from "@/entities/platform";
+import { usePlatformStore, useCatalogPage } from "@/entities/platform";
 import { useAuth } from "@/entities/user";
 import { useAuthModal } from "@/features/auth";
 import { useApp } from "@/shared/providers";
@@ -15,7 +16,7 @@ import { NoTeamHelp } from "@/features/team-help";
 
 import { participants } from "@/entities/team";
 import { initials } from "@/entities/team";
-import { normalized } from "@/entities/user";
+
 export function TeamsPageContent() {
   const searchParams = useSearchParams();
   const linkedTeamId = searchParams?.get("team") ?? "";
@@ -40,8 +41,19 @@ export function TeamsPageContent() {
     }
   }, [linkedTeamId, store.state.teams]);
   const inviteTeam = store.state.teams.find((team) => team.id === inviteTeamId) ?? null;
-  const filtered = store.state.teams.filter((team) =>
-    normalized(team.name).includes(normalized(teamQuery)),
+  const {
+    page,
+    pages,
+    setPage,
+    total,
+    limit,
+    error: listError,
+    loaded,
+    refresh,
+  } = useCatalogPage("teams", teamQuery, "ALL", inviteTeamId || selectedId || linkedTeamId);
+  const filtered = store.state.teams.slice(
+    0,
+    Math.min(limit, Math.max(0, total - (page - 1) * limit)),
   );
   const startCreate = () => {
     if (!user) {
@@ -58,16 +70,19 @@ export function TeamsPageContent() {
         <div className="teams-toolbar">
           <div className="teams-toolbar-title">
             <h2>Все команды</h2>
-            <span>{store.state.teams.length} команд</span>
+            <span>{total} команд</span>
           </div>
           <div className="teams-toolbar-actions">
             <label className="teams-search">
               <Search />
               <input
                 aria-label="Поиск команды"
-                placeholder="Поиск команды"
+                placeholder="Название или дисциплина"
                 value={teamQuery}
-                onChange={(event) => setTeamQuery(event.target.value)}
+                onChange={(event) => {
+                  setTeamQuery(event.target.value);
+                  setPage(1);
+                }}
               />
             </label>
             <GlowButton onClick={startCreate}>
@@ -77,7 +92,13 @@ export function TeamsPageContent() {
           </div>
         </div>
         {/* Составы читаются из общего store и сразу отражают принятые приглашения. */}
-        {filtered.length ? (
+        {listError ? (
+          <p role="alert">
+            {listError} <button onClick={refresh}>Повторить</button>
+          </p>
+        ) : !loaded ? (
+          <p role="status">Загрузка команд…</p>
+        ) : filtered.length ? (
           <div className="team-card-grid">
             {filtered.map((team) => (
               <button
@@ -94,6 +115,7 @@ export function TeamsPageContent() {
                   </span>
                 </span>
                 <h3>{team.name}</h3>
+                <small>{team.discipline}</small>
                 <p>
                   Капитан:{" "}
                   <span>
@@ -119,7 +141,14 @@ export function TeamsPageContent() {
                 : "Создайте первую команду и пригласите участников."}
             </p>
             {teamQuery ? (
-              <SecondaryButton onClick={() => setTeamQuery("")}>Сбросить поиск</SecondaryButton>
+              <SecondaryButton
+                onClick={() => {
+                  setTeamQuery("");
+                  setPage(1);
+                }}
+              >
+                Сбросить поиск
+              </SecondaryButton>
             ) : (
               <GlowButton onClick={startCreate}>
                 <Plus />
@@ -128,9 +157,10 @@ export function TeamsPageContent() {
             )}
           </div>
         )}
+        <Pager page={page} pages={pages} onChange={setPage} />
         {teamQuery && filtered.length > 0 && (
           <p className="teams-search-summary" role="status">
-            Найдено команд: {filtered.length}
+            Найдено команд — {total}
           </p>
         )}
       </section>
@@ -145,9 +175,12 @@ export function TeamsPageContent() {
       {create && (
         <CreateTeamModal
           close={() => setCreate(false)}
-          create={async (name) => {
-            const team = await store.createCaptainTeam(name);
+          create={async (name, discipline) => {
+            const team = await store.createCaptainTeam(name, discipline);
             setCreate(false);
+            setPage(1);
+            setTeamQuery("");
+            refresh();
             setSelectedId(team.id);
             setInviteTeamId(team.id);
             notify("Команда создана. Теперь пригласите игроков");

@@ -36,7 +36,8 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/phygital_test?sslmode=disable
+      REQUIRE_TEST_DATABASE: "1"
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/phygital_test?sslmode=disable
     steps:
       - uses: actions/checkout@v5
         with:
@@ -45,10 +46,15 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - name: Reject database dumps and private environment files
+        working-directory: .
+        run: node scripts/check-private-files.mjs
       - name: Vet
         run: go vet ./...
+      - name: Initialize disposable database
+        run: psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION citext WITH SCHEMA public"
       - name: Test (unit + integration)
-        run: go test ./... -count=1
+        run: go test -race ./... -count=1
       - name: Build
         run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/phygital-api ./cmd/api
       - name: Validate deployment and Docker Compose
@@ -63,12 +69,12 @@ jobs:
           bash scripts/test-deploy-readiness.sh
           bash scripts/test-publish-release.sh
       - name: Stage API files
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
         run: |
           mkdir -p "$RUNNER_TEMP/phygital-api-release"
           cp /tmp/phygital-api docker-compose.yml Dockerfile.runtime deploy/publish-release.sh "$RUNNER_TEMP/phygital-api-release/"
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
         with:
           name: phygital-api-release
           path: ${{ runner.temp }}/phygital-api-release/
@@ -91,18 +97,22 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm run install:ci
+      - run: npm audit --audit-level=high
       - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run check:architecture
       - run: npm run test:api
       - run: npm run test:flows
       - run: npm run build
         env:
-          NEXT_PUBLIC_API_URL: ${{ vars.PRODUCTION_API_ORIGIN || 'https://api.80.71.226.126.nip.io' }}/api/v1
+          PHYGITAL_RELEASE: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy && '1' || '0' }}
+          NEXT_PUBLIC_API_URL: ${{ vars.PRODUCTION_API_ORIGIN }}/api/v1
       - name: Build and smoke-test the frontend image
         env:
-          SAVE_IMAGE: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) }}
+          SAVE_IMAGE: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy }}
         run: bash scripts/package-deploy.sh "$GITHUB_SHA" "$RUNNER_TEMP/phygital-frontend-release"
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
+        if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
         with:
           name: phygital-frontend-release
           path: ${{ runner.temp }}/phygital-frontend-release/
@@ -111,7 +121,7 @@ jobs:
           retention-days: 3
 
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
     needs: [build, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 25

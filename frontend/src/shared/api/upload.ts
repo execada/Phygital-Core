@@ -1,3 +1,4 @@
+import { getToken } from "@/shared/session";
 import { API_BASE_URL, API_ORIGIN } from "@/shared/config";
 
 export interface UploadResult {
@@ -15,7 +16,7 @@ export function toAbsoluteUrl(url: string): string {
 
 /** POST /uploads — изображение до 10 МБ (JPEG/PNG/WebP/GIF). */
 export async function uploadFile(file: File): Promise<UploadResult> {
-  const token = localStorage.getItem("jwt_token");
+  const token = getToken();
   const form = new FormData();
   form.append("file", file);
 

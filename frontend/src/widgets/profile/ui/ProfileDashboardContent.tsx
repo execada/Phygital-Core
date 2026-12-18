@@ -116,7 +116,9 @@ export function ProfileDashboardContent({
                     userTeams.map((team) => (
                       <button key={team.id} onClick={() => setSelectedTeam(team)}>
                         <span className="team-logo">{team.name.slice(0, 2).toUpperCase()}</span>
-                        <b>{team.name}</b>
+                        <b>
+                          {team.name} · {team.discipline}
+                        </b>
                         <small>
                           {team.members.find((member) => member.captain)?.id === user.id
                             ? "Капитан"

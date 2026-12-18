@@ -19,6 +19,8 @@ out/
 *.tsbuildinfo
 next-env.d.ts
 .wrangler/
+.vinext/
+.sites-runtime/
 cloudflare-env.d.ts
 !/frontend/cloudflare-env.d.ts
 drizzle/
@@ -38,10 +40,12 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 .vercel/
-.openai/
+**/.*/hosting.json
+hosting.local.json
 .cache/
 coverage/
 
 # Database exports can contain account and production data.
 *.dump
+*.pgdump
 *.sql.gz

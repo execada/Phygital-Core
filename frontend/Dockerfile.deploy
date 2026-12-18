@@ -1,9 +1,13 @@
 # The workflow supplies the dist directory from the tested frontend build.
 FROM node:24-bookworm-slim
 WORKDIR /app
-RUN npm install --no-audit --no-fund --save-exact wrangler@4.92.0 \
+RUN npm install --no-audit --no-fund --save-exact wrangler@4.176.0 \
     && npm cache clean --force \
     && install -d -o node -g node /run/phygital
+# workerd reads the system trust store even in local mode.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 COPY dist/ ./dist/
 # Wrangler writes temporary bundles next to dist/server/wrangler.json.
 RUN install -d -o node -g node -m 0750 /app/dist/server/.wrangler /app/dist/server/.wrangler/tmp

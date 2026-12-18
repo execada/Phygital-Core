@@ -28,6 +28,8 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Legacy requests without an explicit UTC offset use APP_TIMEZONE.
+	time.Local = cfg.Location
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 

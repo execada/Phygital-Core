@@ -22,7 +22,7 @@ export function CreateUserModal({
     [error, setError] = useState("");
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (password.length < 8) {
+    if (password && password.length < 8) {
       setError("Пароль должен содержать не менее 8 символов");
       return;
     }
@@ -66,15 +66,16 @@ export function CreateUserModal({
         </label>
         <label>
           <span>
-            Пароль <b className="required">*</b>
+            Пароль <small>необязательно</small>
           </span>
           <input
             type="password"
             minLength={8}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            required
+            autoComplete="new-password"
           />
+          <small>Если оставить поле пустым, отправим код активации на email.</small>
         </label>
         <ActionError message={error} />
         <div className="form-actions">

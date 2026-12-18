@@ -42,7 +42,9 @@ func (s *Store) ListFeedback(ctx context.Context, search string, page, limit int
 	page, limit, offset := normalizePage(page, limit)
 	where := `WHERE 1=1`
 	args := []any{}
-	if statusFilter != "" {
+	if statusFilter == "unread" {
+		where += ` AND status='new' AND viewed_at IS NULL`
+	} else if statusFilter != "" {
 		args = append(args, statusFilter)
 		where += ` AND status=$` + itoa(len(args))
 	}
@@ -56,7 +58,7 @@ func (s *Store) ListFeedback(ctx context.Context, search string, page, limit int
 	}
 	args = append(args, limit, offset)
 	rows, err := s.DB.Query(ctx, `SELECT `+feedbackColumns+` FROM feedback `+where+`
-		ORDER BY created_at DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
+		ORDER BY created_at DESC, id DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
 	if err != nil {
 		return nil, err
 	}

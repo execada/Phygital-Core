@@ -28,7 +28,7 @@ export function TeamProfileModal({
   const [editing, setEditing] = useState(false),
     [name, setName] = useState(team.name);
   const [confirm, setConfirm] = useState<{
-    kind: "delete" | "remove" | "captain" | "leave";
+    kind: "remove" | "captain" | "leave";
     id?: string;
     name: string;
   } | null>(null);
@@ -73,11 +73,6 @@ export function TeamProfileModal({
       if (confirm.kind === "leave") {
         await store.leaveTeam(team.id);
         notify("Вы вышли из команды");
-        close();
-      }
-      if (confirm.kind === "delete") {
-        await store.deleteTeam(team.id);
-        notify("Команда удалена");
         close();
       }
       if (confirm.kind === "remove") {
@@ -126,7 +121,7 @@ export function TeamProfileModal({
         <span className="team-monogram">{initials(team.name)}</span>
         <div>
           <span className="eyebrow">СОСТАВ КОМАНДЫ</span>
-          <p>Одна команда. Общая цель.</p>
+          <p>{team.discipline}</p>
         </div>
       </div>
       {lockReason && (
@@ -241,17 +236,7 @@ export function TeamProfileModal({
             <Crown />
             Изменить капитана
           </SecondaryButton>
-          <button
-            className="text-button team-delete"
-            disabled={busy || Boolean(lockReason)}
-            onClick={() => {
-              setError("");
-              setConfirm({ kind: "delete", name: team.name });
-            }}
-          >
-            <Trash2 />
-            Удалить команду
-          </button>
+          <p>Чтобы распустить команду, обратитесь к администратору.</p>
         </div>
       )}
       {changeCaptain && canManage && (
@@ -293,20 +278,16 @@ export function TeamProfileModal({
           <h3>
             {confirm.kind === "leave"
               ? "Покинуть команду?"
-              : confirm.kind === "delete"
-                ? "Удалить команду?"
-                : confirm.kind === "remove"
-                  ? "Удалить участника?"
-                  : "Передать капитанство?"}
+              : confirm.kind === "remove"
+                ? "Удалить участника?"
+                : "Передать капитанство?"}
           </h3>
           <p>
             {confirm.kind === "leave"
               ? "Вы будете удалены из текущего состава."
-              : confirm.kind === "delete"
-                ? "Команда будет удалена, а ожидающие приглашения отменены."
-                : confirm.kind === "remove"
-                  ? `${confirm.name} будет удалён из состава.`
-                  : `${confirm.name} получит управление командой. Вы останетесь участником.`}
+              : confirm.kind === "remove"
+                ? `${confirm.name} будет удалён из состава.`
+                : `${confirm.name} получит управление командой. Вы останетесь участником.`}
           </p>
           <div className="form-actions">
             <SecondaryButton

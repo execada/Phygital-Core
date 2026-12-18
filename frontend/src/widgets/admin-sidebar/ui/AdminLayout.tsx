@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { getToken } from "@/shared/session";
+import { API_BASE_URL } from "@/shared/config";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -28,7 +31,26 @@ export const items = [
 export function AdminLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname(),
     { state } = usePlatformStore(),
-    unread = state.feedback.filter((item) => item.status === "new" && !item.viewedAt).length;
+    [unreadCount, setUnreadCount] = useState(0),
+    unread =
+      path === "/admin/feedback"
+        ? state.feedback.filter((item) => item.status === "new" && !item.viewedAt).length
+        : unreadCount;
+  useEffect(() => {
+    if (path === "/admin/feedback") return;
+    const controller = new AbortController();
+    void fetch(API_BASE_URL + "/admin/feedback?status=unread&limit=1", {
+      signal: controller.signal,
+      headers: { Authorization: "Bearer " + getToken() },
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = (await response.json()) as { meta: { total: number } };
+        if (!controller.signal.aborted) setUnreadCount(data.meta.total);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [path]);
   return (
     <div className="admin-layout">
       <aside className="admin-sidebar">

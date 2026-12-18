@@ -1,10 +1,9 @@
+import { getToken } from "@/shared/session";
 import type { Team } from "./model/types";
 
 import { API_BASE_URL } from "@/shared/config";
 
 const BASE_URL = API_BASE_URL;
-
-const getToken = () => localStorage.getItem("jwt_token");
 
 export const teamApi = {
   // Получить все команды из базы

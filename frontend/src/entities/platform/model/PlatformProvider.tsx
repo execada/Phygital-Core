@@ -1,4 +1,7 @@
 "use client";
+import { usePathname } from "next/navigation";
+import { CatalogContext } from "./catalog";
+import { getToken } from "@/shared/session";
 import {
   createContext,
   useCallback,
@@ -19,7 +22,6 @@ import {
   toNotification,
   toTeam,
   toTournament,
-  toUser,
   unwrapItems,
 } from "../api/adapters";
 import { createPlatformActions } from "../api/createPlatformActions";
@@ -49,148 +51,202 @@ export function PlatformProvider({
 }) {
   const [state, setState] = useState(emptyState),
     [storageError, setStorageError] = useState(""),
-    [loading, setLoading] = useState(true);
+    [readyScope, setReadyScope] = useState("");
   const live = useRef<PlatformState>(emptyState),
     revision = useRef(0),
     actorId = useRef(signedInUser?.id);
+  const pathname = (usePathname() || "/").replace(/\/$/, "") || "/";
+  const scope = pathname + "|" + (signedInUser?.id ?? "") + "|" + (signedInUser?.role ?? "");
+  const catalog = useMemo(
+    () => ({
+      scope,
+      publish(page: Partial<PlatformState>) {
+        live.current = { ...live.current, ...page };
+        setState(live.current);
+      },
+    }),
+    [scope],
+  );
+
   useEffect(() => {
     actorId.current = signedInUser?.id;
-    let active = true,
-      fetching = false,
-      refreshQueued = false;
-    // Server-backed data stays in memory; legacy browser snapshots cannot resurrect notifications.
-    live.current = {
-      ...emptyState,
-      teams: live.current.teams,
-      tournaments: live.current.tournaments,
-    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    const token = signedInUser?.id ? getToken() : null;
+    const admin = signedInUser?.role === "ADMIN" && !!token;
+    const inAdmin = admin && pathname.startsWith("/admin");
+    const directory = pathname === "/teams" || pathname === "/admin/teams";
+
+    const profile = pathname === "/profile";
+    const detail = pathname.startsWith("/tournaments/") && pathname !== "/tournaments/partners";
+    const events = pathname.startsWith("/tournaments");
+    const editor = admin && pathname === "/admin/tournaments";
+    const transactions =
+      !!token && (admin ? pathname === "/admin/teams" || detail : profile || directory || events);
+    const tournamentId = detail ? pathname.split("/").pop() : "";
+    live.current = emptyState;
     revision.current++;
-    setState(live.current);
-    setLoading(true);
-    const refresh = async () => {
-      if (!active) return;
+
+    let fetching = false,
+      queued = false;
+    const load = async (path: string, auth = false, onePage = false) => {
+      const items: unknown[] = [];
+      for (let page = 1; ; page++) {
+        const url = path + (path.includes("?") ? "&" : "?") + "page=" + page + "&limit=100";
+        const res = await fetch(API_BASE_URL + url, {
+          signal,
+          headers: auth ? { Authorization: "Bearer " + token } : undefined,
+        });
+        if (!res.ok) throw new Error();
+        const body = (await res.json()) as { meta?: { total?: number } };
+        const batch = unwrapItems(body);
+        items.push(...batch);
+        const total = body?.meta?.total;
+        if (
+          onePage ||
+          !batch.length ||
+          (typeof total === "number" ? items.length >= total : batch.length < 100)
+        )
+          return items;
+      }
+    };
+    const refresh = async (background = false) => {
+      if (signal.aborted) return;
       if (fetching) {
-        refreshQueued = true;
+        if (!background) queued = true;
         return;
       }
       fetching = true;
       const version = revision.current;
-      const token = localStorage.getItem("jwt_token");
-      const loadList = async (path: string, auth = false): Promise<unknown[] | null> => {
-        try {
-          const items: unknown[] = [];
-          for (let page = 1; page <= 20; page++) {
-            const response = await fetch(
-              `${API_BASE_URL}${path}${path.includes("?") ? "&" : "?"}page=${page}&limit=100`,
-              { headers: auth && token ? { Authorization: `Bearer ${token}` } : undefined },
-            );
-            if (!response.ok) return null;
-            const body = (await response.json()) as {
-              items?: unknown[];
-              meta?: { total?: number };
-            };
-            const batch = unwrapItems(body);
-            items.push(...batch);
-            if (
-              !batch.length ||
-              (typeof body?.meta?.total === "number"
-                ? items.length >= body.meta.total
-                : batch.length < 100)
-            )
-              break;
-          }
-          return items;
-        } catch {
-          return null;
-        }
-      };
-      try {
-        const [teams, tournaments, incoming, outgoing, notifications, applications] =
-          await Promise.all([
-            loadList("/teams"),
-            loadList("/tournaments"),
-            token
-              ? loadList(
-                  signedInUser?.role === "ADMIN"
-                    ? "/admin/invitations"
-                    : "/invitations?box=incoming",
-                  true,
-                )
-              : Promise.resolve([]),
-            token && signedInUser?.role !== "ADMIN"
-              ? loadList("/invitations?box=outgoing", true)
-              : Promise.resolve([]),
-            token ? loadList("/notifications", true) : Promise.resolve([]),
-            token ? loadList("/tournament-applications", true) : Promise.resolve([]),
-          ]);
-        const [users, feedback, logs] =
-          signedInUser?.role === "ADMIN" && token
-            ? await Promise.all([
-                loadList("/admin/users", true),
-                loadList("/admin/feedback", true),
-                loadList("/admin/logs", true),
-              ])
-            : [[], [], []];
-        if (!active || version !== revision.current) return;
-        const previous = live.current;
-        const invitations =
-          incoming !== null && outgoing !== null
-            ? [
-                ...new Map(
-                  [...incoming, ...outgoing].map((raw) => {
-                    const item = toInvitation(raw);
-                    return [item.id, item] as const;
-                  }),
-                ).values(),
-              ]
-            : previous.invitations;
-        const next: PlatformState = {
-          ...previous,
-          teams: teams === null ? previous.teams : teams.map(toTeam),
-          tournaments: tournaments === null ? previous.tournaments : tournaments.map(toTournament),
-          invitations,
-          notifications:
-            notifications === null ? previous.notifications : notifications.map(toNotification),
-          tournamentApplications:
-            applications === null
-              ? previous.tournamentApplications
-              : applications.map(toApplication),
-          users: users === null ? previous.users : users.map(toUser),
-          feedback: feedback === null ? previous.feedback : feedback.map(toFeedback),
-          logs: logs === null ? previous.logs : logs.map(toAdminLog),
-        };
-        live.current = next;
-        setState(next);
-        setStorageError(
-          teams === null || tournaments === null || notifications === null
-            ? "Не все данные удалось обновить. Повторим при возвращении на страницу."
-            : "",
+      const changes: Partial<PlatformState> = {};
+      const jobs: Promise<void>[] = [];
+      if (token) {
+        jobs.push(
+          load("/notifications", true).then((items) => {
+            changes.notifications = items.map(toNotification);
+          }),
         );
-      } finally {
-        fetching = false;
-        if (active) {
-          setLoading(false);
-          if (refreshQueued) {
-            refreshQueued = false;
-            void refresh();
-          }
+        if (!admin) {
+          jobs.push(
+            Promise.all([
+              load("/invitations?box=incoming", true),
+              directory || profile || events
+                ? load("/invitations?box=outgoing", true)
+                : Promise.resolve([]),
+            ]).then(([incoming, outgoing]) => {
+              const entries = [...incoming, ...outgoing].map(toInvitation);
+              changes.invitations = Array.from(
+                new Map(entries.map((item) => [item.id, item])).values(),
+              );
+            }),
+          );
         }
       }
+      if (!background) {
+        if (editor || detail) {
+          jobs.push(
+            load("/teams").then((items) => {
+              changes.teams = items.map(toTeam);
+            }),
+          );
+        } else if ((profile || events) && token) {
+          jobs.push(
+            load("/me/teams", true, true).then((items) => {
+              changes.teams = items.map(toTeam);
+            }),
+          );
+        }
+        if (pathname === "/" || events || transactions || editor) {
+          jobs.push(
+            load("/tournaments").then((items) => {
+              changes.tournaments = items.map(toTournament);
+            }),
+          );
+        }
+        if (transactions)
+          jobs.push(
+            load(
+              "/tournament-applications" +
+                (admin && tournamentId && /^\d+$/.test(tournamentId)
+                  ? "?tournamentId=" + tournamentId
+                  : ""),
+              true,
+            ).then((items) => {
+              changes.tournamentApplications = items.map(toApplication);
+            }),
+          );
+
+        if (inAdmin) {
+          if (pathname === "/admin/invitations")
+            jobs.push(
+              load("/admin/invitations", true).then((items) => {
+                changes.invitations = items.map(toInvitation);
+              }),
+            );
+          if (pathname === "/admin/feedback")
+            jobs.push(
+              load("/admin/feedback", true).then((items) => {
+                changes.feedback = items.map(toFeedback);
+              }),
+            );
+          if (pathname === "/admin" || pathname === "/admin/logs")
+            jobs.push(
+              load("/admin/logs", true).then((items) => {
+                changes.logs = items.map(toAdminLog);
+              }),
+            );
+        }
+      }
+      const results = await Promise.allSettled(jobs);
+      fetching = false;
+      if (signal.aborted) return;
+      if (version === revision.current) {
+        live.current = { ...live.current, ...changes };
+        setState(live.current);
+        if (!background)
+          setStorageError(
+            results.some((r) => r.status === "rejected")
+              ? "Не все данные удалось загрузить. Обновите страницу."
+              : "",
+          );
+        if (
+          background &&
+          changes.invitations?.some((item) => item.status === "accepted" && pending.has(item.id))
+        ) {
+          window.dispatchEvent(new Event("phygital:platform-refresh"));
+        }
+        if (changes.invitations)
+          pending = new Set(
+            changes.invitations.filter((item) => item.status === "pending").map((item) => item.id),
+          );
+      } else if (!background) {
+        queued = true;
+      }
+      setReadyScope(scope);
+      if (queued) {
+        queued = false;
+        void refresh();
+      }
     };
-    const refreshVisible = () => {
-      if (document.visibilityState !== "hidden") void refresh();
+    let pending = new Set<string>();
+    const poll = () => {
+      if (document.visibilityState !== "hidden") void refresh(true);
+    };
+    const reload = () => {
+      void refresh();
     };
     void refresh();
-    const timer = setInterval(refreshVisible, 20000);
-    window.addEventListener("focus", refreshVisible);
-    window.addEventListener("phygital:platform-refresh", refreshVisible);
+    const timer = token ? setInterval(poll, 20000) : undefined;
+    if (token) window.addEventListener("focus", poll);
+    window.addEventListener("phygital:platform-refresh", reload);
     return () => {
-      active = false;
+      controller.abort();
       clearInterval(timer);
-      window.removeEventListener("focus", refreshVisible);
-      window.removeEventListener("phygital:platform-refresh", refreshVisible);
+      window.removeEventListener("focus", poll);
+      window.removeEventListener("phygital:platform-refresh", reload);
     };
-  }, [signedInUser?.id, signedInUser?.role]);
+  }, [pathname, scope, signedInUser?.id, signedInUser?.role]);
+  const loading = scope !== readyScope;
   const mutate = useCallback(
     async (change: (previous: PlatformState) => PlatformState) => {
       if (actorId.current !== signedInUser?.id) return;
@@ -204,7 +260,7 @@ export function PlatformProvider({
   const actions = useMemo(
     () =>
       createPlatformActions(
-        state,
+        loading ? emptyState : state,
         signedInUser,
         accountService,
         // The factory only stores this callback; mutations run in event handlers, never in render.
@@ -212,19 +268,21 @@ export function PlatformProvider({
         mutate,
         setStorageError,
       ),
-    [state, signedInUser, accountService, mutate],
+    [state, loading, signedInUser, accountService, mutate],
   );
   return (
-    <PlatformLoadingContext.Provider value={loading}>
-      <PlatformContext.Provider value={actions}>
-        {storageError && (
-          <p className="storage-error" role="alert">
-            {storageError}
-          </p>
-        )}
-        {children}
-      </PlatformContext.Provider>
-    </PlatformLoadingContext.Provider>
+    <CatalogContext.Provider value={catalog}>
+      <PlatformLoadingContext.Provider value={loading}>
+        <PlatformContext.Provider value={actions}>
+          {!loading && storageError && (
+            <p className="storage-error" role="alert">
+              {storageError}
+            </p>
+          )}
+          {children}
+        </PlatformContext.Provider>
+      </PlatformLoadingContext.Provider>
+    </CatalogContext.Provider>
   );
 }
 export function PlatformActionsProvider({

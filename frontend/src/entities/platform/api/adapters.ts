@@ -54,6 +54,7 @@ export function toTournament(dto: unknown): Tournament {
   return {
     id: id(value.id),
     publicNumber: text(value.publicNumber),
+    ...(typeof value.updatedAt === "string" ? { updatedAt: value.updatedAt } : {}),
     name: text(value.name),
     discipline: text(value.discipline),
     format: text(value.format),
@@ -95,6 +96,8 @@ export function toInvitation(dto: unknown): TeamInvitation {
   return {
     id: id(value.id),
     teamId: id(value.teamId),
+    teamName: text(value.teamName) || undefined,
+    discipline: text(value.discipline) || undefined,
     senderId: id(value.senderId),
     recipientId: id(value.recipientId),
     kind: value.kind === "join_request" ? "join_request" : "invitation",
@@ -125,7 +128,10 @@ export function toApplication(dto: unknown): TournamentApplication {
   return {
     id: id(value.id),
     teamId: id(value.teamId),
+    teamName: text(value.teamName) || undefined,
+    discipline: text(value.discipline) || undefined,
     tournamentId: id(value.tournamentId),
+    tournamentName: text(value.tournamentName) || undefined,
     captainName: text(value.captainName),
     additionalInfo: text(value.additionalInfo),
     status: (text(value.status) || "NEW") as TournamentApplication["status"],

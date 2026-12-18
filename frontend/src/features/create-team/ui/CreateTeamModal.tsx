@@ -1,14 +1,17 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { DisciplineField } from "@/shared/ui/DisciplineField";
 import { Button, SecondaryButton } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
 export function CreateTeamModal({
   close,
   create,
+  preferred,
 }: {
   close: () => void;
-  create: (name: string) => Promise<void>;
+  preferred?: string;
+  create: (name: string, discipline: string) => Promise<void>;
 }) {
   const [name, setName] = useState(""),
     [busy, setBusy] = useState(false),
@@ -16,10 +19,14 @@ export function CreateTeamModal({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    const discipline = String(
+      new FormData(event.currentTarget as HTMLFormElement).get("discipline") ?? "",
+    );
+    if (!discipline) return setError("Выберите дисциплину");
     setBusy(true);
     setError("");
     try {
-      await create(name);
+      await create(name, discipline);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось создать команду");
     } finally {
@@ -45,6 +52,7 @@ export function CreateTeamModal({
             placeholder="Например, Neon Pulse"
           />
         </label>
+        <DisciplineField preferred={preferred} />
         {error && (
           <p className="form-error" role="alert">
             {error}

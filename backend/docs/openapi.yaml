@@ -105,7 +105,7 @@ paths:
             schema: {$ref: "#/components/schemas/RegisterInput"}
       responses:
         "201":
-          description: Пользователь создан, требуется подтверждение e-mail
+          description: Пользователь создан; флаг определяет, требуется ли подтверждение
           content:
             application/json:
               schema:
@@ -113,6 +113,10 @@ paths:
                 properties:
                   user: {$ref: "#/components/schemas/User"}
                   requiresVerification: {type: boolean, example: true}
+                  token: {type: string, description: Присутствует без подтверждения почты}
+                  expiresAt: {type: string, format: date-time}
+                  verificationDelivery: {type: string, enum: [sent, failed]}
+        "503": {description: Обязательное подтверждение почты недоступно}
         "409": {$ref: "#/components/responses/Conflict"}
         "422": {$ref: "#/components/responses/ValidationError"}
         "429": {$ref: "#/components/responses/TooManyRequests"}
@@ -416,11 +420,8 @@ paths:
       tags: [teams]
       summary: Удаление команды (админ)
       responses:
-        "200":
-          description: Удалено
-          content:
-            application/json:
-              schema: {type: object, properties: {deleted: {type: boolean}}}
+        "204":
+          description: Удалено, тело ответа отсутствует
         "403": {$ref: "#/components/responses/Forbidden"}
   /api/v1/teams/{id}/members:
     post:
@@ -447,11 +448,8 @@ paths:
         - {$ref: "#/components/parameters/Id"}
         - {name: userId, in: path, required: true, schema: {$ref: "#/components/schemas/Id"}}
       responses:
-        "200":
-          description: Команда
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/Team"}
+        "204":
+          description: Удалено, тело ответа отсутствует
   /api/v1/teams/{id}/captain:
     post:
       tags: [teams]
@@ -610,8 +608,8 @@ paths:
       summary: Отмена приглашения (капитан)
       parameters: [{$ref: "#/components/parameters/Id"}]
       responses:
-        "200":
-          description: ok
+        "204":
+          description: Удалено, тело ответа отсутствует
         "403": {$ref: "#/components/responses/Forbidden"}
 
   /api/v1/notifications:
@@ -711,13 +709,15 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/TournamentInput"}
+            schema: {$ref: "#/components/schemas/TournamentPatch"}
       responses:
         "200":
           description: Турнир
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Tournament"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
     put:
       tags: [tournaments]
       summary: Изменение турнира (совместимость)
@@ -736,8 +736,8 @@ paths:
       tags: [tournaments]
       summary: Удаление турнира (админ)
       responses:
-        "200":
-          description: ok
+        "204":
+          description: Удалено, тело ответа отсутствует
 
   /api/v1/tournament-applications:
     get:
@@ -894,7 +894,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
     post:
       tags: [admin]
-      summary: Создание пользователя (пустой пароль → генерируется и отправляется)
+      summary: Создание пользователя (при пустом пароле отправляется код активации)
       requestBody:
         required: true
         content:
@@ -902,14 +902,15 @@ paths:
             schema: {$ref: "#/components/schemas/AdminUserInput"}
       responses:
         "201":
-          description: Пользователь и сгенерированный пароль (если генерировался)
+          description: Пользователь и результат отправки кода активации
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   user: {$ref: "#/components/schemas/User"}
-                  generatedPassword: {type: boolean, description: Пароль сгенерирован и отправлен на почту}
+                  generatedPassword: {type: boolean, description: Для активации нужен код. Начальный секрет не раскрывается}
+                  activationDelivery: {type: string, enum: [not_requested, sent, failed]}
         "422": {$ref: "#/components/responses/ValidationError"}
   /api/v1/admin/users/{id}:
     parameters: [{$ref: "#/components/parameters/Id"}]
@@ -930,15 +931,15 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
     delete:
       tags: [admin]
-      summary: Удаление пользователя (команды капитана удаляются)
+      summary: Удаление пользователя после передачи капитанства
       responses:
-        "200":
-          description: ok
+        "204":
+          description: Удалено, тело ответа отсутствует
         "409": {$ref: "#/components/responses/Conflict"}
   /api/v1/admin/users/{id}/reset-password:
     post:
       tags: [admin]
-      summary: Сброс пароля на стандартный 12345678
+      summary: Отправка владельцу одноразового кода восстановления
       parameters: [{$ref: "#/components/parameters/Id"}]
       responses:
         "200":
@@ -948,8 +949,9 @@ paths:
               schema:
                 type: object
                 properties:
-                  status: {type: string, example: ok}
-                  password: {type: string, example: "12345678"}
+                  status: {type: string, example: sent}
+        "429": {description: Код запрошен недавно}
+        "503": {description: Отправка письма недоступна}
 
   /api/v1/admin/teams:
     get:
@@ -1024,8 +1026,8 @@ paths:
       tags: [admin]
       summary: Удаление команды
       responses:
-        "200":
-          description: ok
+        "204":
+          description: Удалено, тело ответа отсутствует
 
   /api/v1/admin/invitations:
     get:
@@ -1047,7 +1049,7 @@ paths:
       tags: [admin]
       summary: Обращения
       parameters:
-        - {name: status, in: query, schema: {$ref: "#/components/schemas/FeedbackStatus"}}
+        - {name: status, in: query, schema: {type: string, enum: [new, in_progress, closed, unread]}}
         - {name: q, in: query, schema: {type: string}}
         - {in: query, name: page, schema: {type: integer, minimum: 1, default: 1}}
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
@@ -1494,12 +1496,13 @@ components:
         code: {type: string, minLength: 6, maxLength: 6}
     ProfileInput:
       type: object
+      description: Пропущенные и null поля сохраняются. Пустая строка очищает необязательное поле.
       properties:
         firstName: {type: string}
         lastName: {type: string}
         phone: {type: string}
         telegram: {type: string}
-        birthDate: {type: string, format: date}
+        birthDate: {type: string, description: Дата YYYY-MM-DD или пустая строка для очистки}
         bio: {type: string}
         avatar: {type: string}
     TeamInput:
@@ -1524,12 +1527,12 @@ components:
         email: {type: string, format: email}
         phone: {type: string}
         telegram: {type: string}
-        birthDate: {type: string, format: date}
+        birthDate: {type: string, description: Дата YYYY-MM-DD или пустая строка для очистки}
         bio: {type: string}
         avatar: {type: string}
         role: {$ref: "#/components/schemas/Role"}
         status: {$ref: "#/components/schemas/UserStatus"}
-        password: {type: string, description: Пусто — пароль генерируется и отправляется на почту}
+        password: {type: string, description: Пустое значение включает отправку кода активации на почту}
     StageInput:
       type: object
       properties:
@@ -1561,6 +1564,34 @@ components:
         prize: {type: string}
         history: {type: string}
         winnerTeamId: {$ref: "#/components/schemas/Id"}
+        stages: {type: array, items: {$ref: "#/components/schemas/StageInput"}}
+        gallery: {type: array, items: {type: string}}
+    TournamentPatch:
+      type: object
+      required: [version]
+      description: Пропуск сохраняет поле. null удаляет срок регистрации и победителя; пустой массив очищает коллекцию.
+      properties:
+        version: {type: string, format: date-time, description: Последнее полученное updatedAt}
+        name: {type: string}
+        discipline: {type: string}
+        format: {type: string}
+        city: {type: string}
+        venue: {type: string}
+        shortDescription: {type: string, maxLength: 500}
+        description: {type: string}
+        startAt: {type: string, format: date-time}
+        endAt: {type: string, format: date-time}
+        registrationEndsAt: {type: [string, "null"], format: date-time}
+        imageUrl: {type: string}
+        rules: {type: array, items: {type: string}}
+        teamSize: {type: integer, minimum: 1}
+        maxTeams: {type: integer, minimum: 1}
+        organizerName: {type: string}
+        organizerUrl: {type: string}
+        prize: {type: string}
+        history: {type: string}
+        winnerTeamId:
+          oneOf: [{$ref: "#/components/schemas/Id"}, {type: "null"}]
         stages: {type: array, items: {$ref: "#/components/schemas/StageInput"}}
         gallery: {type: array, items: {type: string}}
     FeedbackInput:

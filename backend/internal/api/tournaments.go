@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -64,9 +65,19 @@ func (s *Server) validateTournament(in *model.TournamentInput) map[string]string
 	if len(in.Gallery) > 50 {
 		fields["gallery"] = "не более 50 изображений"
 	}
+	positions := make(map[int]bool, len(in.Stages))
 	for _, st := range in.Stages {
 		if st.Position < 1 || st.Position > 3 {
 			fields["stages"] = "этапов может быть не больше трёх"
+			break
+		}
+		if positions[st.Position] {
+			fields["stages"] = "Номера этапов не должны повторяться"
+			break
+		}
+		positions[st.Position] = true
+		if st.StartAt != nil && st.EndAt != nil && !st.EndAt.After(st.StartAt.Time) {
+			fields["stages"] = "Дата окончания этапа должна быть позже начала"
 			break
 		}
 		if len([]rune(st.Title)) > 200 {
@@ -130,16 +141,37 @@ func (s *Server) handleUpdateTournament(w http.ResponseWriter, r *http.Request) 
 		writeError(w, err)
 		return
 	}
-	var in model.TournamentInput
-	if err := decode(r, &in); err != nil {
+	var patch map[string]json.RawMessage
+	if err := decode(r, &patch); err != nil {
 		writeError(w, err)
 		return
 	}
-	if fields := s.validateTournament(&in); len(fields) > 0 {
-		writeError(w, model.Validation(fields))
+	var version *time.Time
+	if raw, ok := patch["version"]; ok {
+		if err := json.Unmarshal(raw, &version); err != nil {
+			writeError(w, model.Validation(map[string]string{"version": "Некорректная версия турнира"}))
+			return
+		}
+		delete(patch, "version")
+	}
+	if r.Method == http.MethodPatch && (version == nil || version.IsZero()) {
+		writeError(w, model.Validation(map[string]string{"version": "Обновите карточку и повторите"}))
 		return
 	}
-	t, err := s.store.UpdateTournament(r.Context(), id, in, s.cfg.Location)
+	for field := range patch {
+		switch field {
+		case "name", "discipline", "format", "city", "venue", "shortDescription", "description", "startAt", "endAt",
+			"registrationEndsAt", "imageUrl", "rules", "teamSize", "maxTeams", "organizerName", "organizerUrl",
+			"prize", "history", "winnerTeamId", "stages", "gallery":
+		default:
+			if r.Method == http.MethodPatch {
+				writeError(w, model.Validation(map[string]string{field: "Поле нельзя изменить"}))
+				return
+			}
+			delete(patch, field)
+		}
+	}
+	t, err := s.store.PatchTournament(r.Context(), id, version, patch, s.cfg.Location, s.validateTournament)
 	if err != nil {
 		writeError(w, err)
 		return

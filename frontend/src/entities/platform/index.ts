@@ -6,6 +6,7 @@ export {
 } from "./model/PlatformProvider";
 export { platformService, normalizePlatformState } from "./api/platformService";
 export { createPlatformActions } from "./api/createPlatformActions";
+export { useCatalogPage } from "./model/catalog";
 export type { PlatformState, PlatformActions, TeamDraft, TournamentDraft } from "./model/types";
 
 export {

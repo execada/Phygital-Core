@@ -1,3 +1,4 @@
+import { getToken } from "@/shared/session";
 import { type User } from "@/entities/user/@x/feedback";
 import { FEEDBACK_TOPICS, type Feedback, type FeedbackDraft, type FeedbackStatus } from "./model";
 
@@ -28,8 +29,6 @@ function validate(draft: FeedbackDraft) {
     throw new Error("Сообщение должно содержать от 1 до 500 символов");
   return cleaned;
 }
-
-const getToken = () => localStorage.getItem("jwt_token");
 
 export const feedbackService = {
   // Создать обращение (форма на сайте)
@@ -72,10 +71,11 @@ export const feedbackService = {
   // Отметить просмотренным
   async markViewed(id: string, actor: User | null): Promise<void> {
     requireAdmin(actor);
-    await fetch(`${API_URL}/admin/feedback/${id}/viewed`, {
+    const response = await fetch(`${API_URL}/admin/feedback/${id}/viewed`, {
       method: "PUT",
       headers: { Authorization: `Bearer ${getToken()}` },
     });
+    if (!response.ok) throw new Error("Не удалось отметить обращение просмотренным");
   },
 
   // Обновить статус (Новое -> В работе -> Закрыто)

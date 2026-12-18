@@ -1,12 +1,14 @@
-import type { AuthUser, RegisterPayload, ProfilePatch } from "../model/auth-types";
+import { getToken, setToken, removeToken } from "@/shared/session";
+import type {
+  AuthUser,
+  RegisterPayload,
+  ProfilePatch,
+  RegistrationResult,
+} from "../model/auth-types";
 
 import { API_BASE_URL } from "@/shared/config";
 
 const BASE_URL = API_BASE_URL;
-
-const getToken = () => localStorage.getItem("jwt_token");
-const setToken = (token: string) => localStorage.setItem("jwt_token", token);
-const removeToken = () => localStorage.removeItem("jwt_token");
 
 /** Ошибка API с кодом из тела ответа (`EMAIL_NOT_VERIFIED`, `VALIDATION_ERROR`, ...). */
 export interface AuthError extends Error {
@@ -36,7 +38,7 @@ const jsonHeaders = (withAuth = false): Record<string, string> => ({
 });
 
 export const authService = {
-  async login(email: string, password: string): Promise<AuthUser> {
+  async login(email: string, password: string, remember = false): Promise<AuthUser> {
     const response = await fetch(`${BASE_URL}/auth/login`, {
       method: "POST",
       headers: jsonHeaders(),
@@ -45,12 +47,11 @@ export const authService = {
     if (!response.ok) await fail(response, "Неверный email или пароль");
 
     const data = (await response.json()) as { token: string; user: AuthUser };
-    setToken(data.token);
+    setToken(data.token, remember);
     return data.user;
   },
 
-  /** Регистрация отправляет код на почту; токен появится после подтверждения e-mail. */
-  async register(payload: RegisterPayload): Promise<AuthUser> {
+  async register(payload: RegisterPayload): Promise<RegistrationResult> {
     const response = await fetch(`${BASE_URL}/auth/register`, {
       method: "POST",
       headers: jsonHeaders(),
@@ -58,9 +59,14 @@ export const authService = {
     });
     if (!response.ok) await fail(response, "Ошибка регистрации");
 
-    const data = (await response.json()) as { token?: string; user: AuthUser };
-    if (data.token) setToken(data.token);
-    return data.user;
+    const data = (await response.json()) as RegistrationResult & { token?: string };
+    const requiresVerification = data.requiresVerification || !data.token;
+    if (!requiresVerification && data.token) setToken(data.token, false);
+    return {
+      user: data.user,
+      requiresVerification,
+      verificationDelivery: data.verificationDelivery,
+    };
   },
 
   async verifyEmail(email: string, code: string): Promise<AuthUser> {
@@ -72,7 +78,7 @@ export const authService = {
     if (!response.ok) await fail(response, "Неверный или просроченный код");
 
     const data = (await response.json()) as { token: string; user: AuthUser };
-    setToken(data.token);
+    setToken(data.token, false);
     return data.user;
   },
 
@@ -113,7 +119,7 @@ export const authService = {
 
     const response = await fetch(`${BASE_URL}/auth/me`, { headers: jsonHeaders(true) });
     if (!response.ok) {
-      removeToken();
+      if (response.status === 401 || response.status === 403) removeToken();
       return null;
     }
     return (await response.json()) as AuthUser;

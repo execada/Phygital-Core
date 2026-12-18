@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 1) )); then
+  echo "This Linux pnpm helper requires Bash 4.1+. For the npm project run npm run install:ci." >&2
+  exit 69
+fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ "${SITES_ENV_READY:-}" != "1" ]]; then
@@ -52,11 +56,7 @@ if [[ "${HOME}" != "${runtime_root}/home" || -L "${private_store}" ]]; then
 fi
 # A single Node process owns the regular-file descriptors for both leases.
 # Closing its input (including this shell exiting) releases the project lock.
-coproc SITES_INSTALL_LOCKS {
-  node "${script_dir}/pnpm-install.mjs" --hold-install-locks \
-    "${runtime_root}/install.lock" "${SITES_PNPM_SHARED_STORE:-}.seed.lock" \
-    "${SITES_PNPM_STORE_LOCK_TIMEOUT:-30}"
-}
+source "${script_dir}/pnpm-locks.bash"
 install_lock_pid="${SITES_INSTALL_LOCKS_PID}"
 install_lock_output="${SITES_INSTALL_LOCKS[0]}"
 install_lock_input="${SITES_INSTALL_LOCKS[1]}"

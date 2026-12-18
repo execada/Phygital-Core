@@ -81,6 +81,13 @@ func toStages(in []model.StageInput) []model.Stage {
 }
 
 func replaceDetails(ctx context.Context, tx pgx.Tx, id model.ID, stages []model.Stage, gallery []string) error {
+	if err := replaceStages(ctx, tx, id, stages); err != nil {
+		return err
+	}
+	return replaceGallery(ctx, tx, id, gallery)
+}
+
+func replaceStages(ctx context.Context, tx pgx.Tx, id model.ID, stages []model.Stage) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM tournament_stages WHERE tournament_id=$1`, id); err != nil {
 		return err
 	}
@@ -93,6 +100,10 @@ func replaceDetails(ctx context.Context, tx pgx.Tx, id model.ID, stages []model.
 			return err
 		}
 	}
+	return nil
+}
+
+func replaceGallery(ctx context.Context, tx pgx.Tx, id model.ID, gallery []string) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM tournament_gallery WHERE tournament_id=$1`, id); err != nil {
 		return err
 	}
@@ -107,12 +118,21 @@ func replaceDetails(ctx context.Context, tx pgx.Tx, id model.ID, stages []model.
 	return nil
 }
 
+type tournamentReader interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
 func (s *Store) GetTournament(ctx context.Context, id model.ID, loc *time.Location) (*model.Tournament, error) {
-	t, err := scanTournament(s.DB.QueryRow(ctx, `SELECT `+tournamentColumns+` FROM tournaments WHERE id=$1`, id), loc)
+	return getTournament(ctx, s.DB, id, loc)
+}
+
+func getTournament(ctx context.Context, db tournamentReader, id model.ID, loc *time.Location) (*model.Tournament, error) {
+	t, err := scanTournament(db.QueryRow(ctx, `SELECT `+tournamentColumns+` FROM tournaments WHERE id=$1`, id), loc)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT position, title, description, start_at, end_at FROM tournament_stages WHERE tournament_id=$1 ORDER BY position`, id)
+	rows, err := db.Query(ctx, `SELECT position, title, description, start_at, end_at FROM tournament_stages WHERE tournament_id=$1 ORDER BY position`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +145,10 @@ func (s *Store) GetTournament(ctx context.Context, id model.ID, loc *time.Locati
 		t.Stages = append(t.Stages, st)
 	}
 	rows.Close()
-	grows, err := s.DB.Query(ctx, `SELECT url FROM tournament_gallery WHERE tournament_id=$1 ORDER BY position, id`, id)
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	grows, err := db.Query(ctx, `SELECT url FROM tournament_gallery WHERE tournament_id=$1 ORDER BY position, id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +193,7 @@ func (s *Store) ListTournaments(ctx context.Context, discipline, city, status, s
 	}
 	args = append(args, limit, offset)
 	rows, err := s.DB.Query(ctx, `SELECT `+tournamentColumns+` FROM tournaments `+where+`
-		ORDER BY start_at DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
+		ORDER BY start_at DESC, id DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -186,28 +209,76 @@ func (s *Store) ListTournaments(ctx context.Context, discipline, city, status, s
 	return &model.List[model.Tournament]{Items: items, Meta: model.PageMeta{Total: total, Page: page, Limit: limit}}, rows.Err()
 }
 
-func (s *Store) UpdateTournament(ctx context.Context, id model.ID, in model.TournamentInput, loc *time.Location) (*model.Tournament, error) {
-	rules, _ := json.Marshal(in.Rules)
+// PatchTournament merges only fields present in the request under the tournament row lock.
+// Legacy PUT callers may omit the version; PATCH callers must provide it.
+func (s *Store) PatchTournament(ctx context.Context, id model.ID, version *time.Time, patch map[string]json.RawMessage, loc *time.Location, validate func(*model.TournamentInput) map[string]string) (*model.Tournament, error) {
+	var updated *model.Tournament
 	err := s.withTx(ctx, func(tx pgx.Tx) error {
-		ct, err := tx.Exec(ctx, `UPDATE tournaments SET name=$2, discipline=$3, format=$4, city=$5, venue=$6,
-			short_description=$7, description=$8, start_at=$9, end_at=$10, registration_ends_at=$11,
-			image_url=$12, rules=$13, team_size=$14, max_teams=$15, organizer_name=$16, organizer_url=$17,
-			prize=$18, history=$19, winner_team_id=$20, updated_at=now() WHERE id=$1`,
-			id, in.Name, in.Discipline, in.Format, in.City, in.Venue, in.ShortDescription, in.Description,
-			in.StartAt.Time, in.EndAt.Time, flexAny(in.RegistrationEndsAt), in.ImageURL, rules, in.TeamSize, in.MaxTeams,
-			in.OrganizerName, in.OrganizerURL, in.Prize, in.History, in.WinnerTeamID)
+		current, err := scanTournament(tx.QueryRow(ctx, `SELECT `+tournamentColumns+` FROM tournaments WHERE id=$1 FOR UPDATE`, id), loc)
 		if err != nil {
 			return err
 		}
-		if ct.RowsAffected() == 0 {
-			return ErrNotFound
+		if version != nil && !current.UpdatedAt.Equal(*version) {
+			return model.Err(409, "TOURNAMENT_CONFLICT", "Турнир уже изменён. Откройте карточку заново")
 		}
-		return replaceDetails(ctx, tx, id, toStages(in.Stages), in.Gallery)
+		body, err := json.Marshal(current)
+		if err != nil {
+			return err
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(body, &fields); err != nil {
+			return err
+		}
+		for key, value := range patch {
+			fields[key] = value
+		}
+		body, err = json.Marshal(fields)
+		if err != nil {
+			return err
+		}
+		var in model.TournamentInput
+		if err := json.Unmarshal(body, &in); err != nil {
+			return model.Err(400, "INVALID_JSON", "Некорректные поля турнира")
+		}
+		if problems := validate(&in); len(problems) != 0 {
+			return model.Validation(problems)
+		}
+		if in.MaxTeams != current.MaxTeams || in.TeamSize != current.TeamSize {
+			var approved int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM tournament_applications WHERE tournament_id=$1 AND status='APPROVED'`, id).Scan(&approved); err != nil {
+				return err
+			}
+			if in.MaxTeams < approved || (in.TeamSize != current.TeamSize && approved > 0) {
+				return model.Err(409, "TOURNAMENT_LIMIT_CONFLICT", "Новые ограничения несовместимы с одобренными заявками")
+			}
+		}
+		rules, _ := json.Marshal(in.Rules)
+		if _, err := tx.Exec(ctx, `UPDATE tournaments SET name=$2, discipline=$3, format=$4, city=$5, venue=$6,
+			short_description=$7, description=$8, start_at=$9, end_at=$10, registration_ends_at=$11,
+			image_url=$12, rules=$13, team_size=$14, max_teams=$15, organizer_name=$16, organizer_url=$17,
+			prize=$18, history=$19, winner_team_id=$20, updated_at=greatest(clock_timestamp(), updated_at + interval '1 microsecond') WHERE id=$1`,
+			id, in.Name, in.Discipline, in.Format, in.City, in.Venue, in.ShortDescription, in.Description,
+			in.StartAt.Time, in.EndAt.Time, flexAny(in.RegistrationEndsAt), in.ImageURL, rules, in.TeamSize, in.MaxTeams,
+			in.OrganizerName, in.OrganizerURL, in.Prize, in.History, in.WinnerTeamID); err != nil {
+			return err
+		}
+		if _, ok := patch["stages"]; ok {
+			if err := replaceStages(ctx, tx, id, toStages(in.Stages)); err != nil {
+				return err
+			}
+		}
+		if _, ok := patch["gallery"]; ok {
+			if err := replaceGallery(ctx, tx, id, in.Gallery); err != nil {
+				return err
+			}
+		}
+		updated, err = getTournament(ctx, tx, id, loc)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.GetTournament(ctx, id, loc)
+	return updated, nil
 }
 
 func (s *Store) DeleteTournament(ctx context.Context, id model.ID) error {

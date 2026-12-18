@@ -1,8 +1,9 @@
 "use client";
+import { Pager } from "@/shared/ui/Pagination";
 
 import { useState } from "react";
 import { Eye } from "lucide-react";
-import { usePlatformStore } from "@/entities/platform";
+import { usePlatformStore, useCatalogPage } from "@/entities/platform";
 import { useAuth } from "@/entities/user";
 import {
   usePartnerTournaments,
@@ -24,21 +25,33 @@ export function ApplicationsAdmin() {
     { busy, error, run } = useAction();
   const { user } = useAuth();
   const local = usePartnerTournaments();
-  const allApplications = [...store.state.tournamentApplications, ...local.applications];
+
   const tournaments = [...store.state.tournaments, ...local.tournaments];
   const [search, setSearch] = useState(""),
     [status, setStatus] = useState("ALL"),
     [selected, setSelected] = useState<(typeof store.state.tournamentApplications)[number] | null>(
       null,
     );
-  const applications = allApplications.filter((item) => {
-    const team = store.state.teams.find((value) => value.id === item.teamId)?.name ?? "";
-    const tournament = tournaments.find((value) => value.id === item.tournamentId)?.name ?? "";
-    return (
-      (status === "ALL" || item.status === status) &&
-      `${team} ${tournament} ${item.captainName}`.toLowerCase().includes(search.toLowerCase())
-    );
-  });
+  const {
+    page,
+    pages,
+    setPage,
+    total,
+    error: listError,
+    refresh,
+  } = useCatalogPage("tournamentApplications", search, status);
+  const allApplications = [...store.state.tournamentApplications, ...local.applications];
+  const applications = [
+    ...store.state.tournamentApplications,
+    ...(page === 1 ? local.applications : []).filter((item) => {
+      const team = store.state.teams.find((value) => value.id === item.teamId)?.name ?? "";
+      const tournament = tournaments.find((value) => value.id === item.tournamentId)?.name ?? "";
+      return (
+        (status === "ALL" || item.status === status) &&
+        `${team} ${tournament} ${item.captainName}`.toLowerCase().includes(search.toLowerCase())
+      );
+    }),
+  ];
   return (
     <>
       <AdminPageHeader
@@ -47,20 +60,29 @@ export function ApplicationsAdmin() {
       />
       <AdminFilters
         search={search}
-        setSearch={setSearch}
+        setSearch={(value) => {
+          setSearch(value);
+          setPage(1);
+        }}
         status={status}
-        setStatus={setStatus}
+        setStatus={(value) => {
+          setStatus(value);
+          setPage(1);
+        }}
         onReset={() => {
           setSearch("");
+          setPage(1);
           setStatus("ALL");
         }}
       />
       <DataTable
         headers={["Команда", "Капитан", "Турнир", "Дата", "Статус", "Просмотр"]}
         rows={applications.map((item) => [
-          store.state.teams.find((team) => team.id === item.teamId)?.name ?? "—",
+          item.teamName ?? store.state.teams.find((team) => team.id === item.teamId)?.name ?? "—",
           item.captainName,
-          tournaments.find((tournament) => tournament.id === item.tournamentId)?.name ?? "—",
+          item.tournamentName ??
+            tournaments.find((tournament) => tournament.id === item.tournamentId)?.name ??
+            "—",
           item.createdAt,
           <Badge key="s" tone={statusTone[item.status]}>
             {statusText[item.status]}
@@ -75,6 +97,8 @@ export function ApplicationsAdmin() {
           </button>,
         ])}
       />
+      <Pager page={page} pages={pages} onChange={setPage} />
+      <p role="status">{listError || "Заявок на сервере — " + total}</p>
       <ActionError message={error} />
       <ActionError message={local.error ?? ""} />
       {selected && (
@@ -82,7 +106,10 @@ export function ApplicationsAdmin() {
           title="Заявка на турнир"
           body={
             <>
-              <h3>{store.state.teams.find((team) => team.id === selected.teamId)?.name}</h3>
+              <h3>
+                {selected.teamName ??
+                  store.state.teams.find((team) => team.id === selected.teamId)?.name}
+              </h3>
               <p>Капитан: {selected.captainName}</p>
               <p>{selected.additionalInfo || "Дополнительная информация не указана"}</p>
               <Badge
@@ -111,7 +138,7 @@ export function ApplicationsAdmin() {
                   ? partnerTournamentService
                       .updateApplicationStatus(selected.id, "APPROVED", user)
                       .then(() => {})
-                  : store.updateTournamentApplication(selected.id, "APPROVED"),
+                  : store.updateTournamentApplication(selected.id, "APPROVED").then(refresh),
               "Заявка одобрена",
             )
           }
@@ -123,7 +150,7 @@ export function ApplicationsAdmin() {
                   ? partnerTournamentService
                       .updateApplicationStatus(selected.id, "REJECTED", user)
                       .then(() => {})
-                  : store.updateTournamentApplication(selected.id, "REJECTED"),
+                  : store.updateTournamentApplication(selected.id, "REJECTED").then(refresh),
               "Заявка отклонена",
             )
           }

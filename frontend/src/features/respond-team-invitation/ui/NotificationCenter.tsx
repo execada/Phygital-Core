@@ -120,6 +120,7 @@ export function NotificationCenter() {
                       )}
                     </div>
                     <p>{item.message || "Дополнительная информация отсутствует."}</p>
+                    {invitation?.discipline && <small>{invitation.discipline}</small>}
                     {actionable && (
                       <div className="notification-actions">
                         <Button

@@ -132,7 +132,7 @@ docker compose up -d --no-deps --no-build --pull never --wait --wait-timeout 120
 curl_ok 'http://127.0.0.1:8086/readyz' >/dev/null
 curl_ok "${api_origin%/}/readyz" >/dev/null
 migration=$(docker compose exec -T db sh -ec 'exec psql -XAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "$1"' sh \
-  "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version='0004_team_recruitment.sql')")
+  "SELECT count(*)=2 FROM schema_migrations WHERE version IN ('0004_team_recruitment.sql','0005_catalog_search.sql')")
 [[ $migration == t ]]
 
 docker rename "$old" "$rollback"

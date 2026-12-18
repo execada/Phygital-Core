@@ -54,7 +54,7 @@ func (s *Store) ListLogs(ctx context.Context, search, action, entityType string,
 	}
 	args = append(args, limit, offset)
 	rows, err := s.DB.Query(ctx, `SELECT id, admin_id, admin_name, action, entity_type, entity_id, details, ip, created_at
-		FROM admin_logs `+where+` ORDER BY created_at DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
+		FROM admin_logs `+where+` ORDER BY created_at DESC, id DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
 	if err != nil {
 		return nil, err
 	}

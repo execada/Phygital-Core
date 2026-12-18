@@ -1,10 +1,11 @@
+import { getToken } from "@/shared/session";
 import { API_BASE_URL } from "@/shared/config";
 
 const BASE_URL = API_BASE_URL;
 
 export const apiClient = {
   async get(endpoint: string) {
-    const token = localStorage.getItem("jwt_token");
+    const token = getToken();
     const res = await fetch(`${BASE_URL}${endpoint}`, {
       headers: {
         "Content-Type": "application/json",
@@ -16,7 +17,7 @@ export const apiClient = {
   },
 
   async post(endpoint: string, body: unknown) {
-    const token = localStorage.getItem("jwt_token");
+    const token = getToken();
     const res = await fetch(`${BASE_URL}${endpoint}`, {
       method: "POST",
       headers: {
@@ -33,7 +34,7 @@ export const apiClient = {
   },
 
   async delete(endpoint: string) {
-    const token = localStorage.getItem("jwt_token");
+    const token = getToken();
     const res = await fetch(`${BASE_URL}${endpoint}`, {
       method: "DELETE",
       headers: {

@@ -1,6 +1,7 @@
 export interface Tournament {
   id: string;
   publicNumber: string;
+  updatedAt?: string;
   name: string;
   discipline: string;
   format: string;

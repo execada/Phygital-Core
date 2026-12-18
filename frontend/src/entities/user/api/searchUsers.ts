@@ -1,3 +1,4 @@
+import { getToken } from "@/shared/session";
 import { API_BASE_URL } from "@/shared/config";
 
 import type { User } from "../model/types";
@@ -19,7 +20,7 @@ export async function loadPlayerPage(
   const value = query.trim();
   if (value && Array.from(value).length < 2) return { items: [], hasMore: false };
 
-  const token = localStorage.getItem("jwt_token");
+  const token = getToken();
   if (!token) throw new Error("Войдите в аккаунт, чтобы найти игроков");
 
   const params = new URLSearchParams({ page: String(page) });

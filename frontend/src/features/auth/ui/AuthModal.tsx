@@ -115,7 +115,7 @@ export function AuthModal({
     setBusy(true);
     try {
       if (mode === "login") {
-        finish(await login(formEmail, password));
+        finish(await login(formEmail, password, data.get("remember") === "on"));
       } else if (mode === "register") {
         const created = await register({
           firstName: String(data.get("firstName") ?? "").trim(),
@@ -123,10 +123,16 @@ export function AuthModal({
           email: formEmail,
           password,
         });
-        setEmail(created.email || formEmail);
-        setMode("verify");
-        setCooldown(60);
-        notify("Код отправлен на почту");
+        if (!created.requiresVerification) {
+          finish(created.user);
+        } else {
+          setEmail(created.user.email || formEmail);
+          setMode("verify");
+          setCooldown(created.verificationDelivery === "sent" ? 60 : 0);
+          if (created.verificationDelivery === "sent") notify("Код отправлен на почту");
+          else if (created.verificationDelivery === "failed")
+            setError("Не удалось отправить письмо. Запросите новый код через минуту.");
+        }
       } else if (mode === "verify") {
         finish(await verifyEmail(email || formEmail, code));
       } else if (mode === "forgot") {

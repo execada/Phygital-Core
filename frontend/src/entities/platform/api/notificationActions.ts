@@ -1,3 +1,4 @@
+import { getToken } from "@/shared/session";
 import { API_BASE_URL } from "@/shared/config";
 import { type PlatformActions } from "../model/types";
 import { type ActionContext } from "./actionContext";
@@ -16,7 +17,7 @@ export function createNotificationActions(
       if (!ids.size) return;
       const response = await fetch(`${API_BASE_URL}/notifications/read-all`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${localStorage.getItem("jwt_token")}` },
+        headers: { Authorization: `Bearer ${getToken()}` },
       });
       if (!response.ok)
         throw new Error("Не удалось отметить уведомления прочитанными. Повторите попытку.");

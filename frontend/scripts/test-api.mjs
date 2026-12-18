@@ -28,7 +28,13 @@ await build({
 });
 
 const storage = new Map();
+const persistent = new Map();
 globalThis.localStorage = {
+  getItem: (key) => persistent.get(key) ?? null,
+  setItem: (key, value) => persistent.set(key, value),
+  removeItem: (key) => persistent.delete(key),
+};
+globalThis.sessionStorage = {
   getItem: (key) => (storage.has(key) ? storage.get(key) : null),
   setItem: (key, value) => void storage.set(key, String(value)),
   removeItem: (key) => void storage.delete(key),
@@ -68,7 +74,7 @@ const rejects = async (action, pattern) => {
 };
 
 // --- конфиг и адаптеры -----------------------------------------------------
-check(API_BASE_URL.endsWith("/api/v1"), true);
+check(API_BASE_URL, "/api/v1");
 check(unwrapItems({ items: [1, 2], meta: { total: 2 } }), [1, 2]);
 check(unwrapItems(null), []);
 check(
@@ -111,6 +117,8 @@ check((await feedbackService.getFeedbackList(admin)).length, 1);
 check(lastCall().url.endsWith("/admin/feedback"), true);
 await rejects(() => feedbackService.getFeedbackList({ role: "USER" }), /администратор|доступ/i);
 
+route("PUT", "/admin/feedback/1/viewed", () => json({ message: "Unavailable" }, 503));
+await rejects(() => feedbackService.markViewed("1", admin), /просмотренным/);
 route("PUT", "/admin/feedback/1/viewed", () => json({ id: "1" }));
 await feedbackService.markViewed("1", admin);
 check(lastCall().url.endsWith("/admin/feedback/1/viewed"), true);
@@ -124,6 +132,15 @@ route("POST", "/auth/login", () => json({ token: "jwt-1", user: { id: "1", role:
 const signed = await authService.login("user@example.ru", "password123");
 check(signed.id, "1");
 check(storage.get("jwt_token"), "jwt-1");
+check(persistent.has("jwt_token"), false);
+await authService.login("user@example.ru", "password123", true);
+check(persistent.get("jwt_token"), "jwt-1");
+check(storage.has("jwt_token"), false);
+route("GET", "/auth/me", () => json({}, 503));
+await authService.getCurrentUser();
+check(persistent.get("jwt_token"), "jwt-1");
+authService.clearSession();
+check(persistent.has("jwt_token"), false);
 
 route("POST", "/auth/register", () =>
   json({ user: { id: "2", email: "new@example.ru" }, requiresVerification: true }, 201),
@@ -135,8 +152,21 @@ const registered = await authService.register({
   email: "new@example.ru",
   password: "password123",
 });
-check(registered.id, "2");
+check(registered.user.id, "2");
+check(registered.requiresVerification, true);
 check(storage.has("jwt_token"), false);
+
+route("POST", "/auth/register", () =>
+  json({ user: { id: "2" }, token: "jwt-direct", requiresVerification: false }, 201),
+);
+const direct = await authService.register({
+  firstName: "Test",
+  lastName: "User",
+  email: "new@example.ru",
+  password: "password123",
+});
+check(direct.requiresVerification, false);
+check(storage.get("jwt_token"), "jwt-direct");
 
 route("POST", "/auth/verify-email", () => json({ token: "jwt-2", user: { id: "2" } }));
 await authService.verifyEmail("new@example.ru", "123456");
@@ -193,10 +223,14 @@ await authService.requestEmailChange("new@example.ru", "old-password");
 check(lastCall().init.headers.Authorization, "Bearer before-email-change");
 check(bodyOf(lastCall()), { newEmail: "new@example.ru", currentPassword: "old-password" });
 check(storage.get("jwt_token"), "before-email-change");
-route("POST", "/auth/change-email/confirm", () => json({ code: "INVALID_CODE", message: "Неверный код" }, 400));
+route("POST", "/auth/change-email/confirm", () =>
+  json({ code: "INVALID_CODE", message: "Неверный код" }, 400),
+);
 await rejects(() => authService.confirmEmailChange("new@example.ru", "000000"), /Неверный код/);
 check(storage.get("jwt_token"), "before-email-change");
-route("POST", "/auth/change-email/confirm", () => json({ token: "after-email-change", user: { id: "1", email: "new@example.ru" } }));
+route("POST", "/auth/change-email/confirm", () =>
+  json({ token: "after-email-change", user: { id: "1", email: "new@example.ru" } }),
+);
 check((await authService.confirmEmailChange("new@example.ru", "123456")).email, "new@example.ru");
 check(lastCall().init.headers.Authorization, "Bearer before-email-change");
 check(bodyOf(lastCall()), { newEmail: "new@example.ru", code: "123456" });

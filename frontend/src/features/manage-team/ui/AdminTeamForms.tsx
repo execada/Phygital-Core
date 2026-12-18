@@ -3,7 +3,8 @@
 import { Button } from "@/shared/ui/Button";
 import { useState } from "react";
 import { type Team } from "@/entities/team";
-import { type User } from "@/entities/user";
+import { usePlatformStore, useCatalogPage } from "@/entities/platform";
+import { Pager } from "@/shared/ui/Pagination";
 import { Modal } from "@/shared/ui/Modal";
 import { SecondaryButton } from "@/shared/ui/Button";
 
@@ -46,27 +47,26 @@ export function RenameTeam({
 
 export function AddMemberModal({
   team,
-  users,
   close,
   save,
   busy,
 }: {
   team: Team;
-  users: User[];
   close: () => void;
   save: (userId: string) => void;
   busy: boolean;
 }) {
   const [query, setQuery] = useState(""),
     [userId, setUserId] = useState("");
-  const available = users.filter(
-    (user) =>
-      user.role !== "ADMIN" &&
-      !team.members.some((member) => member.id === user.id) &&
-      `${user.firstName} ${user.lastName} ${user.email}`
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-  );
+  const { state } = usePlatformStore();
+  const { page, pages, setPage, error, loaded } = useCatalogPage("users", query, "USER");
+  const available =
+    loaded && !error
+      ? state.users.filter(
+          (user) =>
+            user.status !== "BLOCKED" && !team.members.some((member) => member.id === user.id),
+        )
+      : [];
   return (
     <Modal
       title="Добавить участника"
@@ -84,7 +84,11 @@ export function AddMemberModal({
           Поиск
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setUserId("");
+              setPage(1);
+            }}
             placeholder="Введите данные пользователя"
           />
         </label>
@@ -99,6 +103,15 @@ export function AddMemberModal({
             ))}
           </select>
         </label>
+        <Pager
+          page={page}
+          pages={pages}
+          onChange={(value) => {
+            setPage(value);
+            setUserId("");
+          }}
+        />
+        {error && <p role="alert">{error}</p>}
         {!available.length && <p className="form-hint">Подходящие пользователи не найдены.</p>}
         <div className="form-actions">
           <SecondaryButton type="button" onClick={close}>

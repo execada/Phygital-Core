@@ -1,5 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
+import { DisciplineField } from "@/shared/ui/DisciplineField";
+import { editorDateTime, toInstant } from "@/shared/datetime";
 import { Button } from "@/shared/ui/Button";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ImageIcon, Plus, Upload, X } from "lucide-react";
@@ -28,8 +30,8 @@ export function TournamentForm({
   saveError?: string;
 }) {
   const [page, setPage] = useState(destination);
-  const initialStart = tournament?.startAt ?? "",
-    initialEnd = tournament?.endAt ?? "";
+  const initialStart = editorDateTime(tournament?.startAt),
+    initialEnd = editorDateTime(tournament?.endAt, true);
   const [name, setName] = useState(tournament?.name ?? ""),
     [shortDescription, setShortDescription] = useState(tournament?.shortDescription ?? ""),
     [fullDescription, setFullDescription] = useState(tournament?.description ?? ""),
@@ -44,7 +46,6 @@ export function TournamentForm({
     [teamSize, setTeamSize] = useState(String(tournament?.teamSize ?? 5)),
     [maxTeams, setMaxTeams] = useState(String(tournament?.maxTeams ?? 16)),
     [showStartTime, setShowStartTime] = useState(true),
-    [showEndDate, setShowEndDate] = useState(true),
     [showEndTime, setShowEndTime] = useState(true),
     [imageName, setImageName] = useState(tournament?.imageName ?? ""),
     [preview, setPreview] = useState(tournament?.imageUrl ?? ""),
@@ -57,9 +58,9 @@ export function TournamentForm({
     if (!file) return;
     if (
       file.size > 5 * 1024 * 1024 ||
-      !["image/png", "image/jpeg", "image/webp", "image/avif"].includes(file.type)
+      !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type)
     ) {
-      setError("Выберите PNG, JPG, WebP или AVIF размером до 5 МБ");
+      setError("Выберите PNG, JPG, WebP или GIF размером до 5 МБ");
       event.target.value = "";
       return;
     }
@@ -91,18 +92,27 @@ export function TournamentForm({
       return;
     }
 
-    // Обязательна только дата начала. Если время не указано, ставим 00:00
-    if (!startDate) {
-      setError("Укажите дату начала");
+    if (!startDate || !endDate) {
+      setError("Укажите обе даты турнира");
       return;
     }
-    const startAt = `${startDate}T${startTime || "00:00"}`;
-
-    // Дата окончания необязательна. Если указана, склеиваем с временем (или 23:59)
-    const endAt = endDate ? `${endDate}T${endTime || "23:59"}` : null;
-
-    // Проверка на хронологию, только если endAt указан
-    if (endAt && new Date(endAt) <= new Date(startAt)) {
+    const discipline =
+      page === "PHYGITAL"
+        ? String(new FormData(event.currentTarget as HTMLFormElement).get("discipline") ?? "")
+        : tournament?.discipline;
+    if (page === "PHYGITAL" && !discipline) {
+      setError("Выберите дисциплину");
+      return;
+    }
+    let startAt: string, endAt: string;
+    try {
+      startAt = toInstant(startDate + "T" + (startTime || "00:00"));
+      endAt = toInstant(endDate + "T" + (endTime || "23:59"));
+    } catch (reason) {
+      setError((reason as Error).message);
+      return;
+    }
+    if (new Date(endAt) <= new Date(startAt)) {
       setError("Дата и время окончания должны быть позднее начала");
       return;
     }
@@ -120,7 +130,8 @@ export function TournamentForm({
         fullDescription,
         city,
         startAt,
-        endAt: endAt ?? undefined,
+        endAt,
+        discipline,
         imageName,
         imageUrl: preview,
         teamSize: Number(teamSize) || 5,
@@ -190,6 +201,7 @@ export function TournamentForm({
           </span>
           <input value={city} onChange={(event) => setCity(event.target.value)} required />
         </label>
+        {page === "PHYGITAL" && <DisciplineField preferred={tournament?.discipline} />}
         <div className="form-split">
           <label>
             <span>
@@ -233,7 +245,9 @@ export function TournamentForm({
               required
             />
             <small>
-              Площадка сохраняется локально в этом браузере и отображается на странице турнира.
+              {page === "PARTNER"
+                ? "Площадка сохраняется локально в этом браузере."
+                : "Площадка сохраняется в карточке турнира на сервере."}
             </small>
           </label>
         )}
@@ -242,13 +256,13 @@ export function TournamentForm({
             ref={inputRef}
             hidden
             type="file"
-            accept="image/png,image/jpeg,image/webp,image/avif"
+            accept="image/png,image/jpeg,image/webp,image/gif"
             onChange={selectImage}
           />
           {preview ? <img src={preview} alt="Предпросмотр изображения турнира" /> : <ImageIcon />}
           <div>
             <b>{imageName || "Изображение турнира"}</b>
-            <small>PNG, JPG, WebP или AVIF, до 5 МБ</small>
+            <small>PNG, JPG, WebP или GIF, до 5 МБ</small>
           </div>
           <Button
             variant="secondary"
@@ -269,6 +283,7 @@ export function TournamentForm({
             </button>
           )}
         </div>
+        <small>Часовой пояс браузера — {Intl.DateTimeFormat().resolvedOptions().timeZone}</small>
         <div className="date-builder">
           <label>
             <span>
@@ -296,7 +311,6 @@ export function TournamentForm({
                   <X />
                 </button>
               </span>
-              {/* Убрали required */}
               <input
                 type="time"
                 value={startTime}
@@ -312,71 +326,47 @@ export function TournamentForm({
               <Plus /> Добавить время начала
             </button>
           )}
-          {showEndDate ? (
+          <label>
+            <span>
+              Дата окончания <b className="required">*</b>
+            </span>
+            <input
+              type="date"
+              value={endDate}
+              required
+              onChange={(event) => setEndDate(event.target.value)}
+            />
+          </label>
+          {showEndTime ? (
             <label className="optional-field">
               <span>
-                Дата окончания{" "}
+                Время окончания{" "}
                 <button
                   type="button"
                   onClick={() => {
-                    setShowEndDate(false);
                     setShowEndTime(false);
-                    setEndDate("");
                     setEndTime("");
                   }}
-                  aria-label="Удалить дату окончания"
+                  aria-label="Удалить время окончания"
                 >
                   <X />
                 </button>
               </span>
-              {/* Убрали required */}
               <input
-                type="date"
-                value={endDate}
-                onChange={(event) => setEndDate(event.target.value)}
+                type="time"
+                value={endTime}
+                onChange={(event) => setEndTime(event.target.value)}
               />
             </label>
           ) : (
             <button
               type="button"
               className="secondary add-optional"
-              onClick={() => setShowEndDate(true)}
+              onClick={() => setShowEndTime(true)}
             >
-              <Plus /> Добавить дату окончания
+              <Plus /> Добавить время окончания
             </button>
           )}
-          {showEndDate &&
-            (showEndTime ? (
-              <label className="optional-field">
-                <span>
-                  Время окончания{" "}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowEndTime(false);
-                      setEndTime("");
-                    }}
-                    aria-label="Удалить время окончания"
-                  >
-                    <X />
-                  </button>
-                </span>
-                {/* Убрали required */}
-                <input
-                  type="time"
-                  value={endTime}
-                  onChange={(event) => setEndTime(event.target.value)}
-                />
-              </label>
-            ) : (
-              <button
-                type="button"
-                className="secondary add-optional"
-                onClick={() => setShowEndTime(true)}
-              >
-                <Plus /> Добавить время окончания
-              </button>
-            ))}
         </div>
         <ActionError message={error || saveError} />
         <div className="form-actions">

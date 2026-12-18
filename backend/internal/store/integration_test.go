@@ -2,11 +2,16 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/phygitalcore/backend/internal/model"
 	"github.com/phygitalcore/backend/internal/security"
 )
@@ -15,24 +20,84 @@ func testStore(t *testing.T) *Store {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
+		if os.Getenv("REQUIRE_TEST_DATABASE") == "1" {
+			t.Fatal("integration tests require a disposable PostgreSQL 16 database")
+		}
 		t.Skip("TEST_DATABASE_URL is not set")
 	}
-	ctx := context.Background()
+	if !isDisposableTestDSN(dsn) {
+		t.Fatal("TEST_DATABASE_URL must target a local phygital_test database with only sslmode=disable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	s, err := New(ctx, dsn)
 	if err != nil {
-		t.Fatalf("connect: %v", err)
-	}
-	if err := s.Migrate(ctx); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	_, err = s.DB.Exec(ctx, `TRUNCATE users, teams, team_members, team_invitations, notifications,
-		tournaments, tournament_stages, tournament_gallery, tournament_applications,
-		feedback, admin_logs, analytics_events, email_codes RESTART IDENTITY CASCADE`)
-	if err != nil {
-		t.Fatalf("truncate: %v", err)
+		t.Fatal("cannot open test database")
 	}
 	t.Cleanup(s.Close)
-	return s
+	var database string
+	var version int
+	if err := s.DB.QueryRow(ctx, `SELECT current_database(), current_setting('server_version_num')::int`).Scan(&database, &version); err != nil || database != "phygital_test" || version/10000 != 16 {
+		t.Fatal("expected a reachable PostgreSQL 16 phygital_test database")
+	}
+	var citextReady bool
+	if err := s.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='citext' AND n.nspname='public')`).Scan(&citextReady); err != nil || !citextReady {
+		t.Fatal("provision citext in public on the disposable database before running tests")
+	}
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		t.Fatal(err)
+	}
+	schema := "test_" + hex.EncodeToString(raw[:])
+	if _, err := s.DB.Exec(ctx, `CREATE SCHEMA `+schema); err != nil {
+		t.Fatalf("create temporary test schema: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := s.DB.Exec(ctx, `DROP SCHEMA `+schema+` CASCADE`); err != nil {
+			t.Errorf("drop temporary test schema: %v", err)
+		}
+	})
+	config := s.DB.Config()
+	config.ConnConfig.RuntimeParams["search_path"] = schema + ",public"
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal("cannot open isolated test schema")
+	}
+	isolated := &Store{DB: pool}
+	t.Cleanup(isolated.Close)
+	if err := isolated.Migrate(ctx); err != nil {
+		t.Fatalf("migrate isolated test schema: %v", err)
+	}
+	return isolated
+}
+
+func isDisposableTestDSN(dsn string) bool {
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Path != "/phygital_test" || u.Fragment != "" || u.User == nil || strings.Contains(u.Host, ",") {
+		return false
+	}
+	if u.Hostname() != "127.0.0.1" && u.Hostname() != "::1" {
+		return false
+	}
+	return u.Port() != "" && u.RawQuery == "sslmode=disable"
+}
+
+func TestDisposableTestDSN(t *testing.T) {
+	const safe = "postgres://fixture:fixture@127.0.0.1:5432/phygital_test?sslmode=disable"
+	if !isDisposableTestDSN(safe) {
+		t.Fatal("rejected loopback fixture")
+	}
+	for _, bad := range []string{
+		strings.Replace(safe, "127.0.0.1", "database.invalid", 1),
+		strings.Replace(safe, "phygital_test", "phygital", 1),
+		safe + "&search_path=public", safe + "&host=database.invalid", "service=prod",
+	} {
+		if isDisposableTestDSN(bad) {
+			t.Fatal("accepted unsafe fixture")
+		}
+	}
 }
 
 func newUser(t *testing.T, s *Store, email string) *model.UserPrivate {

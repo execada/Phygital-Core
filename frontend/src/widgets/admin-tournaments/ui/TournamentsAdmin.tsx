@@ -26,20 +26,29 @@ import { Confirm } from "@/shared/ui/ConfirmDialog";
 import { AdminFilters } from "@/features/filter-admin-data";
 import { TournamentForm } from "@/features/manage-tournament";
 import { TournamentPageEditor } from "@/features/edit-tournament-page";
-const editorDateTime = (value: string | null | undefined, end = false) =>
-  value ? `${value.slice(0, 10)}T${value.slice(11, 16) || (end ? "23:59" : "00:00")}` : "";
+import { editorDateTime } from "@/shared/datetime";
 
-function hasCoreChanges(draft: TournamentDraft, current: Tournament) {
-  return [
-    [draft.name.trim(), current.name.trim()],
-    [draft.shortDescription.trim(), current.shortDescription.trim()],
-    [(draft.fullDescription ?? "").trim(), current.description.trim()],
-    [draft.city.trim(), current.city.trim()],
-    [editorDateTime(draft.startAt), editorDateTime(current.startAt)],
-    [editorDateTime(draft.endAt, true), editorDateTime(current.endAt, true)],
-    [draft.imageName ?? "", current.imageName ?? ""],
-    [draft.imageUrl ?? "", current.imageUrl ?? ""],
-  ].some(([next, previous]) => next !== previous);
+function coreChanges(draft: TournamentDraft, initial: Tournament): Partial<Tournament> {
+  const changes: Partial<Tournament> = {};
+  if (draft.name.trim() !== initial.name.trim()) changes.name = draft.name.trim();
+  if (draft.shortDescription.trim() !== initial.shortDescription.trim())
+    changes.shortDescription = draft.shortDescription.trim();
+  if ((draft.fullDescription ?? "").trim() !== initial.description.trim())
+    changes.description = draft.fullDescription?.trim() ?? "";
+  if (draft.discipline && draft.discipline !== initial.discipline)
+    changes.discipline = draft.discipline;
+  if (draft.city.trim() !== initial.city.trim()) changes.city = draft.city.trim();
+  if (editorDateTime(draft.startAt) !== editorDateTime(initial.startAt))
+    changes.startAt = draft.startAt;
+  if (editorDateTime(draft.endAt, true) !== editorDateTime(initial.endAt, true))
+    changes.endAt = draft.endAt ?? "";
+  if ((draft.imageName ?? "") !== (initial.imageName ?? "")) changes.imageName = draft.imageName;
+  if ((draft.imageUrl ?? "") !== (initial.imageUrl ?? "")) changes.imageUrl = draft.imageUrl ?? "";
+  if (draft.teamSize !== undefined && draft.teamSize !== (initial.teamSize ?? 5))
+    changes.teamSize = draft.teamSize;
+  if (draft.maxTeams !== undefined && draft.maxTeams !== (initial.maxTeams ?? 16))
+    changes.maxTeams = draft.maxTeams;
+  return changes;
 }
 
 export function TournamentsAdmin() {
@@ -51,7 +60,9 @@ export function TournamentsAdmin() {
   const partnerService = partnerTournamentService;
   const tournaments = [...store.state.tournaments, ...local.tournaments];
   const venueFor = (tournament: Tournament) =>
-    pageContent.pages[tournament.id]?.venue ?? getTournamentPageDefaults(tournament).venue;
+    isPartnerTournamentId(tournament.id)
+      ? (pageContent.pages[tournament.id]?.venue ?? getTournamentPageDefaults(tournament).venue)
+      : getTournamentPageDefaults(tournament).venue;
   const [search, setSearch] = useState(""),
     [city, setCity] = useState("ALL"),
     [date, setDate] = useState(""),
@@ -65,13 +76,13 @@ export function TournamentsAdmin() {
       (item) =>
         item.name.toLowerCase().includes(search.toLowerCase()) &&
         (city === "ALL" || item.city === city) &&
-        (!date || item.startAt.slice(0, 10) === date),
+        (!date || editorDateTime(item.startAt).slice(0, 10) === date),
     );
   return (
     <>
       <AdminPageHeader
         title="ТУРНИРЫ"
-        description="Создание и редактирование турниров; статус рассчитывается по датам. После создания турнира откройте его и выберите «Страница турнира» для настройки блоков."
+        description="Статус турнира рассчитывается по датам. После создания турнира откройте его и выберите «Страница турнира» для настройки блоков."
         actions={
           <GlowButton onClick={() => setCreate(true)}>
             <Plus /> Создать турнир
@@ -179,46 +190,23 @@ export function TournamentsAdmin() {
                   if (venue !== undefined && !normalizedVenue)
                     throw new Error("Укажите место проведения");
                   const venueChanged =
-                    normalizedVenue !== undefined && normalizedVenue !== venueFor(current);
-                  if (venueChanged && !isPartnerTournamentId(current.id) && pageContent.error)
-                    throw new Error(pageContent.error);
-                  const patch = {
-                    name: draft.name,
-                    shortDescription: draft.shortDescription,
-                    description: draft.fullDescription?.trim() || draft.shortDescription,
-                    city: draft.city,
-                    startAt: draft.startAt,
-                    endAt: draft.endAt ?? "",
-                    imageName: draft.imageName,
-                    imageUrl: draft.imageUrl,
-                  };
-                  let coreSaved = false;
-                  try {
-                    if (venue === undefined || hasCoreChanges(draft, current)) {
-                      if (isPartnerTournamentId(editing.id)) {
-                        await partnerService.updateTournament(editing.id, patch, user);
-                      } else {
-                        await store.updateTournament(editing.id, patch);
-                      }
-                      coreSaved = true;
-                    }
+                    normalizedVenue !== undefined && normalizedVenue !== venueFor(editing);
+                  const patch = coreChanges(draft, editing);
+                  if (isPartnerTournamentId(editing.id)) {
+                    if (Object.keys(patch).length)
+                      await partnerService.updateTournament(editing.id, patch, user);
                     if (venueChanged) {
-                      if (isPartnerTournamentId(current.id)) {
-                        await partnerTournamentService.updateVenue(
-                          current.id,
-                          normalizedVenue,
-                          user,
-                        );
-                        if (pageContent.pages[current.id])
-                          await tournamentPageService.saveVenue(current, normalizedVenue, user);
-                      } else await tournamentPageService.saveVenue(current, normalizedVenue, user);
+                      await partnerTournamentService.updateVenue(editing.id, normalizedVenue, user);
+                      if (pageContent.pages[editing.id])
+                        await tournamentPageService.saveVenue(editing, normalizedVenue, user);
                     }
-                  } catch (reason) {
-                    if (coreSaved && venueChanged)
-                      throw new Error(
-                        `Основные параметры сохранены, но место проведения не сохранено. ${reason instanceof Error ? reason.message : "Попробуйте ещё раз."}`,
-                      );
-                    throw reason;
+                  } else {
+                    if (venueChanged) patch.venue = normalizedVenue;
+                    if (Object.keys(patch).length)
+                      await store.updateTournament(editing.id, {
+                        ...patch,
+                        updatedAt: editing.updatedAt,
+                      });
                   }
                 } else if (destination === "PARTNER") {
                   await partnerService.createTournament(draft, user);

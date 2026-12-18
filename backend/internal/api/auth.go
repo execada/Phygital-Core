@@ -57,6 +57,10 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.Validation(fields))
 		return
 	}
+	if s.cfg.RequireVerify && s.cfg.BrevoAPIKey == "" {
+		writeError(w, model.Err(503, "MAIL_UNAVAILABLE", "Подтверждение по почте временно недоступно"))
+		return
+	}
 	hash, err := security.HashPassword(in.Password)
 	if err != nil {
 		writeError(w, err)
@@ -73,13 +77,18 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	s.store.Track(r.Context(), u.ID, "register")
 	if s.cfg.RequireVerify {
+		delivery := "failed"
 		code := security.GenerateCode()
-		if err := s.store.IssueCode(r.Context(), u.Email, u.ID, "verify_email", security.HashCode(code), codeTTL); err != nil {
-			writeError(w, err)
-			return
+		if err := s.store.IssueCode(r.Context(), u.Email, u.ID, "verify_email", security.HashCode(code), codeTTL); err == nil {
+			subject, html, text := mail.CodeEmail(code, "verify_email")
+			if err := s.mail.Send(r.Context(), u.Email, u.FirstName, subject, html, text); err == nil {
+				delivery = "sent"
+			}
 		}
-		go s.sendCode(context.Background(), u.Email, u.FirstName, "verify_email", code)
-		writeJSON(w, 201, map[string]any{"user": u.User, "requiresVerification": true})
+		if delivery == "failed" {
+			s.log.Error("registration verification delivery failed")
+		}
+		writeJSON(w, 201, map[string]any{"user": u.User, "requiresVerification": true, "verificationDelivery": delivery})
 		return
 	}
 	resp, err := s.issueToken(u)
@@ -104,7 +113,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	email := strings.ToLower(clean(in.Email))
 	u, err := s.store.GetUserByEmail(r.Context(), email)
-	if err != nil || !security.CheckPassword(u.PasswordHash, in.Password) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		writeError(w, err)
+		return
+	}
+	if errors.Is(err, store.ErrNotFound) || !security.CheckPassword(u.PasswordHash, in.Password) {
 		writeError(w, model.Err(401, "INVALID_CREDENTIALS", "Неверный email или пароль"))
 		return
 	}
@@ -167,6 +180,10 @@ func (s *Server) handleResendCode(w http.ResponseWriter, r *http.Request) {
 	purpose := clean(in.Purpose)
 	if purpose != "verify_email" && purpose != "reset_password" {
 		writeError(w, model.Validation(map[string]string{"purpose": "недопустимое значение"}))
+		return
+	}
+	if s.cfg.BrevoAPIKey == "" {
+		writeError(w, model.Err(503, "MAIL_UNAVAILABLE", "Отправка писем временно недоступна"))
 		return
 	}
 	if cool, _ := s.store.CodeCooldown(r.Context(), email, purpose, time.Minute); cool {
@@ -260,18 +277,18 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 	u := s.currentUser(r)
-	var in model.ProfileInput
+	var in model.ProfilePatch
 	if err := decode(r, &in); err != nil {
 		writeError(w, err)
 		return
 	}
 	fields := map[string]string{}
-	validateProfile(fields, &in)
+	validateProfilePatch(fields, &in)
 	if len(fields) > 0 {
 		writeError(w, model.Validation(fields))
 		return
 	}
-	updated, err := s.store.UpdateProfile(r.Context(), u.ID, in.FirstName, in.LastName, in.Phone, in.Telegram, in.BirthDate, in.Bio, in.Avatar)
+	updated, err := s.store.PatchProfile(r.Context(), u.ID, in)
 	if err != nil {
 		writeError(w, err)
 		return

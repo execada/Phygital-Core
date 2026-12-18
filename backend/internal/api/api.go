@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -32,19 +33,23 @@ type Server struct {
 	log     *slog.Logger
 	limiter *limiter
 	metrics *metrics.Registry
+	uploads uploadStorage
+	stats   statsCache
 }
 
 func New(cfg *config.Config, st *store.Store, tokens *security.Tokens, m *mail.Brevo, log *slog.Logger) *Server {
 	s := &Server{cfg: cfg, store: st, tokens: tokens, mail: m, log: log, limiter: newLimiter(), metrics: metrics.New(cfg.MetricsToken)}
-	s.metrics.SetPoolStats(func() metrics.PoolStats {
-		stats := st.DB.Stat()
-		return metrics.PoolStats{
-			Max:      stats.MaxConns(),
-			Total:    stats.TotalConns(),
-			Idle:     stats.IdleConns(),
-			Acquired: stats.AcquiredConns(),
-		}
-	})
+	if st != nil {
+		s.metrics.SetPoolStats(func() metrics.PoolStats {
+			stats := st.DB.Stat()
+			return metrics.PoolStats{
+				Max:      stats.MaxConns(),
+				Total:    stats.TotalConns(),
+				Idle:     stats.IdleConns(),
+				Acquired: stats.AcquiredConns(),
+			}
+		})
+	}
 	return s
 }
 
@@ -155,7 +160,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+v1+"/admin/logs", s.requireAdmin(s.handleLogs))
 	mux.HandleFunc("GET "+v1+"/admin-logs", s.requireAdmin(s.handleLogs))
 
-	return s.middleware(s.metrics.Middleware(mux))
+	return s.metrics.Middleware(s.middleware(mux))
 }
 
 func (s *Server) middleware(next http.Handler) http.Handler {
@@ -171,7 +176,9 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		defer func() {
 			if rec := recover(); rec != nil {
 				s.log.Error("panic", "err", rec, "path", r.URL.Path, "request_id", reqID)
-				writeError(sw, model.Err(500, "INTERNAL", "Внутренняя ошибка сервера"))
+				if sw.status == 0 {
+					writeError(sw, model.Err(500, "INTERNAL", "Внутренняя ошибка сервера"))
+				}
 			}
 			s.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", statusOf(sw), "dur_ms", time.Since(start).Milliseconds(), "request_id", reqID)
 		}()
@@ -184,7 +191,13 @@ type statusWriter struct {
 	status int
 }
 
-func (w *statusWriter) WriteHeader(code int) { w.status = code; w.ResponseWriter.WriteHeader(code) }
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status != 0 {
+		return
+	}
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
 func (w *statusWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.status = 200
@@ -351,14 +364,37 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) clientIP(r *http.Request) string {
-	if v := r.Header.Get("X-Forwarded-For"); v != "" {
-		return strings.TrimSpace(strings.Split(v, ",")[0])
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	ip = ip.Unmap()
+	if len(s.cfg.TrustedProxies) == 0 {
+		return ip.String()
+	}
+	chain := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(chain) - 1; i >= 0; i-- {
+		trusted := false
+		for _, cidr := range s.cfg.TrustedProxies {
+			if cidr.Contains(ip) {
+				trusted = true
+				break
+			}
+		}
+		if !trusted {
+			break
+		}
+		next, err := netip.ParseAddr(strings.TrimSpace(chain[i]))
+		if err != nil || next.Zone() != "" {
+			break
+		}
+		ip = next.Unmap()
+	}
+	return ip.String()
 }
 
 func (s *Server) allow(w http.ResponseWriter, r *http.Request, bucket string, limit int, window time.Duration) bool {
@@ -372,13 +408,14 @@ func (s *Server) allow(w http.ResponseWriter, r *http.Request, bucket string, li
 }
 
 type limiter struct {
-	mu sync.Mutex
-	m  map[string]*windowState
+	mu    sync.Mutex
+	m     map[string]*windowState
+	sweep time.Time
 }
 
 type windowState struct {
-	count int
-	start time.Time
+	count   int
+	expires time.Time
 }
 
 func newLimiter() *limiter { return &limiter{m: map[string]*windowState{}} }
@@ -387,9 +424,20 @@ func (l *limiter) allow(key string, limit int, window time.Duration) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	if !now.Before(l.sweep) {
+		for k, item := range l.m {
+			if !now.Before(item.expires) {
+				delete(l.m, k)
+			}
+		}
+		l.sweep = now.Add(time.Minute)
+	}
 	st, ok := l.m[key]
-	if !ok || now.Sub(st.start) > window {
-		l.m[key] = &windowState{count: 1, start: now}
+	if !ok || !now.Before(st.expires) {
+		if !ok && len(l.m) >= 100000 {
+			return false
+		}
+		l.m[key] = &windowState{count: 1, expires: now.Add(window)}
 		return true
 	}
 	if st.count >= limit {

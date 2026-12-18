@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"testing"
+
+	"github.com/phygitalcore/backend/internal/model"
 )
 
 func TestInviteSearchAndNotificationViews(t *testing.T) {
@@ -11,7 +13,9 @@ func TestInviteSearchAndNotificationViews(t *testing.T) {
 	ctx := context.Background()
 	captain := newUser(t, s, "captain@example.com")
 	player := newUser(t, s, "player@example.com")
-	if _, err := s.UpdateProfile(ctx, player.ID, "Иван", "Шавров", "+7 (912) 345-67-89", "", "", "", ""); err != nil {
+	phone := "+7 (912) 345-67-89"
+	first, last := "Иван", "Шавров"
+	if _, err := s.PatchProfile(ctx, player.ID, model.ProfilePatch{FirstName: &first, LastName: &last, Phone: &phone}); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{"  ШАВРОВ   Иван ", "PLAYER@EXAMPLE.COM", "(912) 345"} {

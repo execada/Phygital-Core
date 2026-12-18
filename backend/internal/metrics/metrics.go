@@ -69,18 +69,20 @@ func (m *Registry) Middleware(next http.Handler) http.Handler {
 		started := time.Now()
 		m.inflight.Add(1)
 		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(recorder, r)
-		m.inflight.Add(-1)
+		defer func() {
+			m.inflight.Add(-1)
 
-		// r.Pattern содержит метод ("GET /api/teams/{id}") — в метку берём только шаблон пути.
-		route := r.Pattern
-		if _, pattern, ok := strings.Cut(route, " "); ok {
-			route = pattern
-		}
-		if route == "" {
-			route = "other"
-		}
-		m.observe(r.Method, route, recorder.status, time.Since(started).Seconds())
+			// r.Pattern содержит метод ("GET /api/teams/{id}") — в метку берём только шаблон пути.
+			route := r.Pattern
+			if _, pattern, ok := strings.Cut(route, " "); ok {
+				route = pattern
+			}
+			if route == "" {
+				route = "other"
+			}
+			m.observe(r.Method, route, recorder.status, time.Since(started).Seconds())
+		}()
+		next.ServeHTTP(recorder, r)
 	})
 }
 

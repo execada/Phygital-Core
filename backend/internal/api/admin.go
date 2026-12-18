@@ -1,7 +1,8 @@
 package api
 
 import (
-	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
@@ -31,7 +32,8 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Email = strings.ToLower(clean(in.Email))
 	fields := map[string]string{}
-	validateProfile(fields, &model.ProfileInput{FirstName: in.FirstName, LastName: in.LastName, Phone: in.Phone, Telegram: in.Telegram, BirthDate: in.BirthDate, Bio: in.Bio})
+	profile := model.ProfileInput{FirstName: in.FirstName, LastName: in.LastName, Phone: in.Phone, Telegram: in.Telegram, BirthDate: in.BirthDate, Bio: in.Bio, Avatar: in.Avatar}
+	validateProfile(fields, &profile)
 	if !validEmail(in.Email) {
 		fields["email"] = "некорректный email"
 	}
@@ -44,7 +46,16 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	password := in.Password
 	generated := false
 	if password == "" {
-		password = security.GeneratePassword(12)
+		if s.cfg.BrevoAPIKey == "" {
+			writeError(w, model.Err(503, "MAIL_UNAVAILABLE", "Отправка писем временно недоступна"))
+			return
+		}
+		var secret [24]byte
+		if _, err := rand.Read(secret[:]); err != nil {
+			writeError(w, err)
+			return
+		}
+		password = hex.EncodeToString(secret[:]) // Never disclosed to the owner or administrator.
 		generated = true
 	} else {
 		validatePassword(fields, "password", password)
@@ -58,7 +69,7 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	u, err := s.store.CreateUser(r.Context(), in.Email, hash, in.FirstName, in.LastName, in.Role, true)
+	u, err := s.store.CreateUserWithProfile(r.Context(), in.Email, hash, profile, in.Role, true)
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeError(w, model.Err(409, "EMAIL_TAKEN", "Пользователь с таким email уже существует"))
@@ -67,19 +78,20 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	delivery := "not_requested"
 	if generated {
-		if err := s.store.UpdatePassword(r.Context(), u.ID, hash, true); err == nil {
-			subject, html, text := mail.TempPasswordEmail(password)
-			go func() {
-				if err := s.mail.Send(context.Background(), u.Email, u.FirstName, subject, html, text); err != nil {
-					s.log.Error("send temp password", "err", err)
-				}
-			}()
+		delivery = "failed"
+		code := security.GenerateCode()
+		if err := s.store.IssueCode(r.Context(), u.Email, u.ID, "reset_password", security.HashCode(code), codeTTL); err == nil {
+			if s.deliverRecovery(r, u, code) {
+				delivery = "sent"
+			}
+		} else {
+			s.log.Error("activation code issuance failed")
 		}
 	}
-	u, _ = s.store.GetUserByID(r.Context(), u.ID)
 	s.audit(r, "user.create", "user", u.ID.String(), map[string]any{"email": u.Email, "role": string(u.Role), "generatedPassword": generated})
-	writeJSON(w, 201, map[string]any{"user": u.User, "generatedPassword": generated})
+	writeJSON(w, 201, map[string]any{"user": u.User, "generatedPassword": generated, "activationDelivery": delivery})
 }
 
 func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +107,8 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Email = strings.ToLower(clean(in.Email))
 	fields := map[string]string{}
-	validateProfile(fields, &model.ProfileInput{FirstName: in.FirstName, LastName: in.LastName, Phone: in.Phone, Telegram: in.Telegram, BirthDate: in.BirthDate, Bio: in.Bio})
+	profile := model.ProfileInput{FirstName: in.FirstName, LastName: in.LastName, Phone: in.Phone, Telegram: in.Telegram, BirthDate: in.BirthDate, Bio: in.Bio, Avatar: in.Avatar}
+	validateProfile(fields, &profile)
 	if !validEmail(in.Email) {
 		fields["email"] = "некорректный email"
 	}
@@ -123,13 +136,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.Err(403, "CANNOT_BLOCK_SELF", "Нельзя заблокировать собственный аккаунт"))
 		return
 	}
-	if target.Role == model.RoleAdmin && in.Role != model.RoleAdmin {
-		if n, _ := s.store.CountAdmins(r.Context()); n <= 1 {
-			writeError(w, model.Err(409, "LAST_ADMIN", "Нельзя снять роль с последнего администратора"))
-			return
-		}
-	}
-	updated, err := s.store.AdminUpdateUser(r.Context(), id, in.FirstName, in.LastName, in.Email, in.Phone, in.Telegram, in.BirthDate, in.Bio, in.Avatar, in.Role, in.Status)
+	updated, err := s.store.AdminUpdateUser(r.Context(), id, profile.FirstName, profile.LastName, in.Email, profile.Phone, profile.Telegram, profile.BirthDate, profile.Bio, profile.Avatar, in.Role, in.Status)
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeError(w, model.Err(409, "EMAIL_TAKEN", "Пользователь с таким email уже существует"))
@@ -142,6 +149,15 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, updated.User)
 }
 
+func (s *Server) deliverRecovery(r *http.Request, target *model.UserPrivate, code string) bool {
+	subject, html, text := mail.CodeEmail(code, "reset_password")
+	if err := s.mail.Send(r.Context(), target.Email, target.FirstName, subject, html, text); err != nil {
+		s.log.Error("recovery email delivery failed")
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleAdminResetPassword(w http.ResponseWriter, r *http.Request) {
 	id, err := parseIDParam(r, "id")
 	if err != nil {
@@ -150,26 +166,37 @@ func (s *Server) handleAdminResetPassword(w http.ResponseWriter, r *http.Request
 	}
 	target, err := s.store.GetUserByID(r.Context(), id)
 	if err != nil {
-		writeError(w, store.ErrNotFound)
+		writeError(w, err)
 		return
 	}
 	if target.ID == s.currentUser(r).ID {
 		writeError(w, model.Err(403, "CANNOT_RESET_SELF", "Используйте смену пароля в профиле"))
 		return
 	}
-	// По ТЗ: сброс администратором на стандартный пароль 12345678.
-	const standardPassword = "12345678"
-	hash, err := security.HashPassword(standardPassword)
+	if s.cfg.BrevoAPIKey == "" {
+		writeError(w, model.Err(503, "MAIL_UNAVAILABLE", "Отправка писем временно недоступна"))
+		return
+	}
+	cooldown, err := s.store.CodeCooldown(r.Context(), target.Email, "reset_password", time.Minute)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	if err := s.store.UpdatePassword(r.Context(), id, hash, false); err != nil {
+	if cooldown {
+		writeError(w, model.Err(429, "COOLDOWN", "Код недавно запрошен, подождите минуту"))
+		return
+	}
+	code := security.GenerateCode()
+	if err := s.store.IssueCode(r.Context(), target.Email, target.ID, "reset_password", security.HashCode(code), codeTTL); err != nil {
 		writeError(w, err)
 		return
 	}
-	s.audit(r, "user.password.reset", "user", id.String(), map[string]any{"email": target.Email, "standard": true})
-	writeJSON(w, 200, map[string]any{"status": "ok", "password": standardPassword})
+	if !s.deliverRecovery(r, target, code) {
+		writeError(w, model.Err(503, "MAIL_UNAVAILABLE", "Не удалось отправить письмо. Попробуйте позже"))
+		return
+	}
+	s.audit(r, "user.password.reset.request", "user", id.String(), nil)
+	writeJSON(w, 200, map[string]string{"status": "sent"})
 }
 
 func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
@@ -183,22 +210,11 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.Err(403, "CANNOT_DELETE_SELF", "Нельзя удалить собственный аккаунт"))
 		return
 	}
-	target, err := s.store.GetUserByID(r.Context(), id)
-	if err != nil {
-		writeError(w, store.ErrNotFound)
-		return
-	}
-	if target.Role == model.RoleAdmin {
-		if n, _ := s.store.CountAdmins(r.Context()); n <= 1 {
-			writeError(w, model.Err(409, "LAST_ADMIN", "Нельзя удалить последнего администратора"))
-			return
-		}
-	}
-	if err := s.store.DeleteUser(r.Context(), id); err != nil {
+	if err := s.store.DeleteNonCaptain(r.Context(), id); err != nil {
 		writeError(w, err)
 		return
 	}
-	s.audit(r, "user.delete", "user", id.String(), map[string]any{"email": target.Email})
+	s.audit(r, "user.delete", "user", id.String(), nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -241,7 +257,7 @@ func (s *Server) handleAdminCreateTeam(w http.ResponseWriter, r *http.Request) {
 	t, err := s.store.CreateTeamWithMembers(r.Context(), in.Name, in.Discipline, in.CaptainID, in.MemberIDs)
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
-			writeError(w, model.Err(409, "MEMBER_CONFLICT", "Один из участников уже состоит в команде по этой дисциплине"))
+			writeError(w, model.Err(409, "MEMBER_CONFLICT", "Участники команды не должны повторяться"))
 			return
 		}
 		writeError(w, err)
@@ -271,12 +287,11 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 		writeError(w, model.Validation(map[string]string{"period": "недопустимый период"}))
 		return
 	}
-	st, err := s.store.Stats(r.Context(), from, to, s.cfg.Location.String())
+	st, err := s.dashboardStats(r.Context(), period, from, to)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	st.Period = period
 	writeJSON(w, 200, st)
 }
 
@@ -303,7 +318,7 @@ func periodRange(period, fromS, toS string, loc *time.Location) (time.Time, time
 		if err != nil {
 			return time.Time{}, time.Time{}, err
 		}
-		if t.Before(f) {
+		if t.Before(f) || t.After(f.AddDate(1, 0, 0)) {
 			return time.Time{}, time.Time{}, errors.New("invalid range")
 		}
 		return f, t.AddDate(0, 0, 1), nil

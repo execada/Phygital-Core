@@ -9,13 +9,22 @@ export function Pager({
   pages: number;
   onChange: (page: number) => void;
 }) {
+  if (pages <= 1) return null;
+  const start = Math.max(1, Math.min(page - 1, pages - 2));
+  const visible = Array.from(new Set([1, start, start + 1, Math.min(start + 2, pages), pages]));
   return (
     <div className="pagination">
-      <button disabled={page === 1} onClick={() => onChange(page - 1)}>
+      <button
+        type="button"
+        aria-label="Предыдущая страница"
+        disabled={page === 1}
+        onClick={() => onChange(page - 1)}
+      >
         ‹
       </button>
-      {Array.from({ length: pages }, (_, index) => index + 1).map((value) => (
+      {visible.map((value) => (
         <button
+          type="button"
           className={value === page ? "active" : ""}
           onClick={() => onChange(value)}
           key={value}
@@ -23,7 +32,12 @@ export function Pager({
           {value}
         </button>
       ))}
-      <button disabled={page === pages} onClick={() => onChange(page + 1)}>
+      <button
+        type="button"
+        aria-label="Следующая страница"
+        disabled={page >= pages}
+        onClick={() => onChange(page + 1)}
+      >
         ›
       </button>
     </div>

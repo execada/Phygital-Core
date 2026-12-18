@@ -2,12 +2,17 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { authService } from "../api/authService";
-import { type AuthUser, type ProfilePatch, type RegisterPayload } from "./auth-types";
+import {
+  type AuthUser,
+  type ProfilePatch,
+  type RegisterPayload,
+  type RegistrationResult,
+} from "./auth-types";
 interface AuthContextValue {
   user: AuthUser | null;
   status: "loading" | "authenticated" | "guest";
-  login(email: string, password: string): Promise<AuthUser>;
-  register(payload: RegisterPayload): Promise<AuthUser>;
+  login(email: string, password: string, remember?: boolean): Promise<AuthUser>;
+  register(payload: RegisterPayload): Promise<RegistrationResult>;
   verifyEmail(email: string, code: string): Promise<AuthUser>;
   resendCode(email: string, purpose: "verify_email" | "reset_password"): Promise<void>;
   forgotPassword(email: string): Promise<void>;
@@ -50,15 +55,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       status,
-      async login(email, password) {
-        const current = await authService.login(email, password);
+      async login(email, password, remember) {
+        const current = await authService.login(email, password, remember);
         setUser(current);
         setStatus("authenticated");
         return current;
       },
       async register(payload) {
-        // После регистрации аккаунт не активен: нужен код из письма.
-        return authService.register(payload);
+        const result = await authService.register(payload);
+        if (!result.requiresVerification) {
+          setUser(result.user);
+          setStatus("authenticated");
+        }
+        return result;
       },
       async verifyEmail(email, code) {
         const current = await authService.verifyEmail(email, code);

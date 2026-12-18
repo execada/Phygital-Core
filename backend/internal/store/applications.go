@@ -151,7 +151,7 @@ func (s *Store) ListApplications(ctx context.Context, tournamentID, teamID model
 		return nil, err
 	}
 	args = append(args, limit, offset)
-	rows, err := s.DB.Query(ctx, `SELECT `+applicationColumns+base+` ORDER BY a.created_at DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
+	rows, err := s.DB.Query(ctx, `SELECT `+applicationColumns+base+` ORDER BY a.created_at DESC, a.id DESC LIMIT $`+itoa(len(args)-1)+` OFFSET $`+itoa(len(args)), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -174,12 +174,12 @@ func (s *Store) UpdateApplicationStatus(ctx context.Context, id model.ID, status
 	err := s.withTx(ctx, func(tx pgx.Tx) error {
 		var current model.ApplicationStatus
 		var tournamentID model.ID
-		var maxTeams int
-		err := tx.QueryRow(ctx, `SELECT a.team_id, a.tournament_id, a.status, t.name, t.captain_user_id, tr.name, tr.max_teams
+		var maxTeams, teamSize int
+		err := tx.QueryRow(ctx, `SELECT a.team_id, a.tournament_id, a.status, t.name, t.captain_user_id, tr.name, tr.max_teams, tr.team_size
 			FROM tournament_applications a
 			JOIN teams t ON t.id=a.team_id
 			JOIN tournaments tr ON tr.id=a.tournament_id
-			WHERE a.id=$1 FOR UPDATE OF a, tr`, id).Scan(&teamID, &tournamentID, &current, &teamName, &captainID, &tournamentName, &maxTeams)
+			WHERE a.id=$1 FOR UPDATE OF a, tr`, id).Scan(&teamID, &tournamentID, &current, &teamName, &captainID, &tournamentName, &maxTeams, &teamSize)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
@@ -192,6 +192,15 @@ func (s *Store) UpdateApplicationStatus(ctx context.Context, id model.ID, status
 		if status != model.ApplicationRejected {
 			if err := checkApplicationOverlap(ctx, tx, tournamentID, teamID, id); err != nil {
 				return err
+			}
+		}
+		if status == model.ApplicationApproved {
+			var members int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM tournament_application_members WHERE application_id=$1`, id).Scan(&members); err != nil {
+				return err
+			}
+			if members != teamSize {
+				return model.Err(409, "TEAM_SIZE_MISMATCH", "Состав заявки не соответствует текущему размеру команды. Требуется игроков: "+itoa(teamSize)+", в заявке: "+itoa(members))
 			}
 		}
 		if status == model.ApplicationApproved && maxTeams > 0 {

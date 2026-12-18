@@ -22,7 +22,11 @@ export function RegisterTeamModal({
   close: () => void;
   success: () => void;
   onLogin: () => void;
-  renderCreateTeam: (close: () => void, create: (name: string) => Promise<void>) => ReactNode;
+  renderCreateTeam: (
+    close: () => void,
+    create: (name: string, discipline: string) => Promise<void>,
+    preferred?: string,
+  ) => ReactNode;
   submitApplication?: (teamId: string, tournamentId: string, info: string) => Promise<void>;
 }) {
   const { user } = useAuth(),
@@ -33,7 +37,9 @@ export function RegisterTeamModal({
         team.members.some((member) => member.id === user.id && member.captain),
       )
     : [];
-  const [selected, setSelected] = useState(available[0]?.id ?? ""),
+  const [selected, setSelected] = useState(
+      available.find((t) => t.discipline === tournament.discipline)?.id ?? available[0]?.id ?? "",
+    ),
     [info, setInfo] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -58,7 +64,7 @@ export function RegisterTeamModal({
         info,
       );
       notify(
-        "Заявка отправлена. Название, состав и капитан команды заблокированы до завершения турнира или отклонения заявки.",
+        "Заявка отправлена. Состав команды на момент подачи сохранён в заявке. Место подтверждается после одобрения.",
       );
       success();
     } catch (reason) {
@@ -71,12 +77,13 @@ export function RegisterTeamModal({
   if (creating && user)
     return renderCreateTeam(
       () => setCreating(false),
-      async (name) => {
-        const team = await store.createCaptainTeam(name);
+      async (name, discipline) => {
+        const team = await store.createCaptainTeam(name, discipline);
         setSelected(team.id);
         setCreating(false);
         notify("Команда создана. Теперь можно подать заявку");
       },
+      tournament.discipline,
     );
   return (
     <Modal
@@ -144,9 +151,15 @@ export function RegisterTeamModal({
               value={selectedId}
               disabled={busy}
               onChange={setSelected}
-              options={available.map((item) => ({ value: item.id, label: item.name }))}
+              options={available.map((item) => ({
+                value: item.id,
+                label: [item.name, item.discipline].filter(Boolean).join(" · "),
+              }))}
             />
           </div>
+          <Button type="button" disabled={busy} onClick={() => setCreating(true)}>
+            <Plus /> Создать другую команду
+          </Button>
           <div className="application-field">
             <label htmlFor={messageId}>
               Дополнительная информация<span className="field-hint">Необязательно</span>

@@ -1,3 +1,4 @@
+import { getToken } from "@/shared/session";
 import { type PlatformActions } from "../model/types";
 import { type ActionContext } from "./actionContext";
 import { API_BASE_URL } from "@/shared/config";
@@ -6,15 +7,14 @@ import { toUser } from "./adapters";
 export function createUserActions(
   context: ActionContext,
 ): Pick<PlatformActions, "createUser" | "updateUser" | "resetPassword" | "deleteUser"> {
-  const { state, signedInUser, requireAdmin, commitAdmin, fullName } = context;
+  const { state, signedInUser, requireAdmin, commitAdmin, fullName, setStorageError } = context;
 
-  const getToken = () => localStorage.getItem("jwt_token");
   const BASE_URL = `${API_BASE_URL}/admin/users`;
 
   return {
     createUser: async (payload) => {
       requireAdmin();
-      // Пустой пароль — бэкенд сгенерирует временный и отправит на почту.
+      // Пустой пароль переводит аккаунт на активацию одноразовым кодом.
       if (payload.password && payload.password.length < 8)
         throw new Error("Пароль должен содержать не менее 8 символов");
 
@@ -32,7 +32,7 @@ export function createUserActions(
         throw new Error(err.message || "Ошибка создания пользователя");
       }
 
-      const data = (await response.json()) as { user?: unknown };
+      const data = (await response.json()) as { user?: unknown; activationDelivery?: string };
       const account = toUser(data.user ?? data);
 
       await commitAdmin(
@@ -48,6 +48,10 @@ export function createUserActions(
           ],
         }),
       );
+      if (data.activationDelivery === "failed")
+        setStorageError(
+          "Пользователь создан. Код активации не доставлен. Повторите отправку через сброс пароля.",
+        );
     },
 
     updateUser: async (id, patch) => {
@@ -105,7 +109,7 @@ export function createUserActions(
         "Сброс пароля",
         "Пользователь",
         id,
-        "Пароль пользователя заменён на 12345678",
+        "Код для восстановления отправлен на email пользователя",
         (previous) => previous,
       );
     },
@@ -126,7 +130,11 @@ export function createUserActions(
         headers: { Authorization: `Bearer ${getToken()}` },
       });
 
-      if (!response.ok) throw new Error("Ошибка удаления пользователя");
+      if (!response.ok)
+        throw new Error(
+          ((await response.json().catch(() => null)) as { message?: string } | null)?.message ||
+            "Ошибка удаления пользователя",
+        );
 
       await commitAdmin("Удаление", "Пользователь", id, "Пользователь удалён", (previous) => ({
         ...previous,

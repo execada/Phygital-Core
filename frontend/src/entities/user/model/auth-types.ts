@@ -16,3 +16,9 @@ export interface RegisterPayload {
 export type ProfilePatch = Partial<
   Pick<AuthUser, "firstName" | "lastName" | "phone" | "telegram" | "birthDate" | "bio">
 >;
+
+export interface RegistrationResult {
+  user: AuthUser;
+  requiresVerification: boolean;
+  verificationDelivery?: "sent" | "failed";
+}

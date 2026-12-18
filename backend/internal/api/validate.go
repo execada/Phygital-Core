@@ -65,12 +65,33 @@ func validateProfile(fields map[string]string, in *model.ProfileInput) {
 	}
 }
 
+func validateProfilePatch(fields map[string]string, in *model.ProfilePatch) {
+	// Validate only the provided fields, using the same normalization as the full form.
+	values := model.ProfileInput{FirstName: "-", LastName: "-"}
+	pairs := []struct{ incoming, normalized *string }{
+		{in.FirstName, &values.FirstName}, {in.LastName, &values.LastName},
+		{in.Phone, &values.Phone}, {in.Telegram, &values.Telegram},
+		{in.BirthDate, &values.BirthDate}, {in.Bio, &values.Bio}, {in.Avatar, &values.Avatar},
+	}
+	for _, pair := range pairs {
+		if pair.incoming != nil {
+			*pair.normalized = *pair.incoming
+		}
+	}
+	validateProfile(fields, &values)
+	for _, pair := range pairs {
+		if pair.incoming != nil {
+			*pair.incoming = *pair.normalized
+		}
+	}
+}
+
 func validatePassword(fields map[string]string, key, v string) {
-	if len(v) < 8 {
+	if utf8.RuneCountInString(v) < 8 {
 		fields[key] = "минимум 8 символов"
 	}
-	if len(v) > 128 {
-		fields[key] = "максимум 128 символов"
+	if len(v) > 72 {
+		fields[key] = "не более 72 байт в UTF-8"
 	}
 }
 

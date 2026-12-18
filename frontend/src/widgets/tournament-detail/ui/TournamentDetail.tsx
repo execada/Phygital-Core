@@ -23,14 +23,12 @@ import { useAuth } from "@/entities/user";
 import {
   usePartnerTournaments,
   isPartnerTournamentId,
-  partnerTournamentService,
   type TournamentSection,
   getTournamentPageDefaults,
   useTournamentPages,
   tournamentStatus,
 } from "@/entities/tournament";
 import { TeamRoster, initials, participants } from "@/entities/team";
-import { useApp } from "@/shared/providers";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Modal } from "@/shared/ui/Modal";
@@ -59,7 +57,6 @@ export function TournamentDetail({ id }: { id: string }) {
   const partnerData = usePartnerTournaments();
   const partner = isPartnerTournamentId(id);
   const backHref = partner ? "/tournaments/partners" : "/tournaments";
-  const { notify } = useApp();
   const { openAuth } = useAuthModal();
   const [applying, setApplying] = useState(false);
   const [allTeams, setAllTeams] = useState(false);
@@ -166,7 +163,7 @@ export function TournamentDetail({ id }: { id: string }) {
                 </div>
               </div>
             </div>
-            {enabled("registration") && status !== "completed" && (
+            {enabled("registration") && !partner && status !== "completed" && (
               <Button variant="primary" onClick={() => setApplying(true)}>
                 Зарегистрироваться
               </Button>
@@ -174,7 +171,7 @@ export function TournamentDetail({ id }: { id: string }) {
           </div>
         </header>
       )}
-      {!enabled("cover") && enabled("registration") && status !== "completed" && (
+      {!enabled("cover") && enabled("registration") && !partner && status !== "completed" && (
         <Button variant="primary" onClick={() => setApplying(true)}>
           Зарегистрироваться
         </Button>
@@ -426,24 +423,16 @@ export function TournamentDetail({ id }: { id: string }) {
           </Button>
         </Modal>
       )}
-      {applying && (
+      {applying && !partner && (
         <RegisterTeamModal
           tournament={tournament}
-          submitApplication={
-            partner
-              ? async (teamId, tournamentId, info) => {
-                  const team = store.state.teams.find((item) => item.id === teamId);
-                  if (!team) throw new Error("Команда не найдена");
-                  await partnerTournamentService.submitApplication(tournamentId, team, info, user);
-                }
-              : undefined
-          }
           close={() => setApplying(false)}
           onLogin={() => openAuth("login", `/tournaments/${encodeURIComponent(id)}`)}
-          renderCreateTeam={(close, create) => <CreateTeamModal close={close} create={create} />}
+          renderCreateTeam={(close, create, preferred) => (
+            <CreateTeamModal preferred={preferred} close={close} create={create} />
+          )}
           success={() => {
             setApplying(false);
-            notify("Заявка отправлена. Изменения команды заблокированы до завершения турнира.");
           }}
         />
       )}

@@ -4,7 +4,7 @@ import { Button } from "@/shared/ui/Button";
 import { useState } from "react";
 import { Eye, PenLine, Plus, Trash2 } from "lucide-react";
 import { type User } from "@/entities/user";
-import { usePlatformStore } from "@/entities/platform";
+import { usePlatformStore, useCatalogPage } from "@/entities/platform";
 import { AdminPageHeader } from "@/shared/ui/SectionHeader";
 import { Badge } from "@/shared/ui/Badge";
 import { DataTable } from "@/shared/ui/DataTable";
@@ -22,20 +22,20 @@ export function UsersAdmin() {
     { busy, error, run } = useAction();
   const [search, setSearch] = useState(""),
     [role, setRole] = useState("ALL"),
-    [page, setPage] = useState(1),
     [selected, setSelected] = useState<User | null>(null),
     [editing, setEditing] = useState(false),
     [creating, setCreating] = useState(false),
     [confirm, setConfirm] = useState<"password" | "delete" | null>(null);
-  const filtered = state.users.filter(
-      (user) =>
-        `${user.firstName} ${user.lastName} ${user.email}`
-          .toLowerCase()
-          .includes(search.toLowerCase()) &&
-        (role === "ALL" || user.role === role),
-    ),
-    pages = Math.max(1, Math.ceil(filtered.length / 5)),
-    shown = filtered.slice((page - 1) * 5, page * 5);
+  const {
+    page,
+    pages,
+    setPage,
+    total,
+    error: listError,
+    loaded,
+    refresh,
+  } = useCatalogPage("users", search, role);
+  const shown = loaded && !listError ? state.users : [];
   return (
     <>
       <AdminPageHeader
@@ -73,6 +73,9 @@ export function UsersAdmin() {
           </select>
         }
       />
+      <p role="status">
+        {listError || (loaded ? "Найдено пользователей — " + total : "Поиск пользователей…")}
+      </p>
       <DataTable
         headers={["Пользователь", "Email", "Телефон", "Telegram", "Роль", "Действия"]}
         rows={shown.map((user) => [
@@ -121,7 +124,11 @@ export function UsersAdmin() {
           close={() => setCreating(false)}
           save={(payload) =>
             void run("create-user", () => createUser(payload), "Пользователь создан").then((ok) => {
-              if (ok) setCreating(false);
+              if (ok) {
+                setCreating(false);
+                setPage(1);
+                refresh();
+              }
             })
           }
         />
@@ -137,6 +144,7 @@ export function UsersAdmin() {
                 if (!ok) return;
                 setSelected({ ...selected, ...patch });
                 setEditing(false);
+                refresh();
               },
             )
           }
@@ -147,7 +155,7 @@ export function UsersAdmin() {
           title={confirm === "password" ? "Сбросить пароль пользователя?" : "Удалить пользователя?"}
           text={
             confirm === "password"
-              ? "Пароль пользователя будет заменён на 12345678."
+              ? "Отправим пользователю одноразовый код. Пароль изменится после подтверждения кода."
               : "Пользователь будет удалён без возможности восстановления."
           }
           confirmLabel={confirm === "password" ? "Сбросить пароль" : "Удалить пользователя"}
@@ -156,11 +164,14 @@ export function UsersAdmin() {
             void run(
               confirm,
               () => (confirm === "password" ? resetPassword(selected.id) : deleteUser(selected.id)),
-              confirm === "password" ? "Пароль успешно сброшен." : "Пользователь удалён",
+              confirm === "password" ? "Код для восстановления отправлен." : "Пользователь удалён",
             ).then((ok) => {
               if (!ok) return;
               setConfirm(null);
-              if (confirm === "delete") setSelected(null);
+              if (confirm === "delete") {
+                setSelected(null);
+                refresh();
+              }
             })
           }
           busy={busy === confirm}

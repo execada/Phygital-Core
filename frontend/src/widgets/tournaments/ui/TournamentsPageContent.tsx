@@ -107,7 +107,9 @@ export function TournamentsPageContent({ partner = false }: { partner?: boolean 
                 }
               : undefined
           }
-          renderCreateTeam={(close, create) => <CreateTeamModal close={close} create={create} />}
+          renderCreateTeam={(close, create, preferred) => (
+            <CreateTeamModal preferred={preferred} close={close} create={create} />
+          )}
           success={() => {
             setApplyId(null);
             notify("Заявка на турнир отправлена");

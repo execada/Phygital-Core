@@ -1,3 +1,4 @@
+import { getToken } from "@/shared/session";
 import { type Team } from "@/entities/team/@x/platform";
 import { API_BASE_URL } from "@/shared/config";
 import { type PlatformActions } from "../model/types";
@@ -19,7 +20,6 @@ export function createTeamActions(
 > {
   const { state, signedInUser, mutate, withLog, commitAdmin, commitTeam, fullName } = context;
 
-  const getToken = () => localStorage.getItem("jwt_token");
   const BASE_URL = API_BASE_URL;
 
   return {
@@ -28,11 +28,8 @@ export function createTeamActions(
       if (!draft.name.trim()) throw new Error("Введите название команды");
       if (!draft.playerIds.length) throw new Error("Добавьте хотя бы одного игрока");
 
-      for (const id of draft.playerIds) {
-        if (!state.users.some((user) => user.id === id)) {
-          throw new Error("Один из выбранных игроков не найден");
-        }
-      }
+      if (!draft.playerIds.includes(draft.captainId))
+        throw new Error("Выберите капитана из состава команды");
 
       const response = await fetch(`${BASE_URL}/admin/teams`, {
         method: "POST",
@@ -42,13 +39,16 @@ export function createTeamActions(
         },
         body: JSON.stringify({
           name: draft.name.trim(),
-          discipline: "Фиджитал-спорт",
+          discipline: draft.discipline,
           memberIds: draft.playerIds,
           captainId: draft.captainId,
         }),
       });
 
-      if (!response.ok) throw new Error("Ошибка сервера при создании команды");
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(body?.message || "Ошибка сервера при создании команды");
+      }
 
       const savedTeam = toTeam(await response.json());
 
@@ -65,13 +65,12 @@ export function createTeamActions(
     },
 
     // 2. СОЗДАНИЕ КОМАНДЫ ИГРОКОМ
-    createCaptainTeam: async (name) => {
+    createCaptainTeam: async (name, discipline) => {
       if (!signedInUser) throw new Error("Войдите в аккаунт, чтобы создать команду");
       if (signedInUser.role === "ADMIN")
         throw new Error("Администратор не может входить в игровой состав");
       if (!name.trim()) throw new Error("Введите название команды");
-      if (state.teams.some((team) => team.name.toLowerCase() === name.trim().toLowerCase()))
-        throw new Error("Команда с таким названием уже существует");
+      if (!discipline.trim()) throw new Error("Выберите дисциплину");
 
       const response = await fetch(`${BASE_URL}/teams`, {
         method: "POST",
@@ -81,15 +80,16 @@ export function createTeamActions(
         },
         body: JSON.stringify({
           name: name.trim(),
-          discipline: "Фиджитал-спорт",
+          discipline,
         }),
       });
 
-      if (!response.ok) throw new Error("Ошибка сервера при создании команды");
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(body?.message || "Ошибка сервера при создании команды");
+      }
 
-      const savedTeam = toTeam(await response.json());
-
-      const team: Team = toTeam(savedTeam);
+      const team: Team = toTeam(await response.json());
 
       await mutate((previous) =>
         withLog(
@@ -172,6 +172,7 @@ export function createTeamActions(
 
       if (!response.ok) throw new Error("Ошибка выхода из команды");
 
+      const { deleted } = (await response.json()) as { deleted: boolean };
       await mutate((previous) => {
         const team = previous.teams.find((item) => item.id === teamId);
         if (!team) throw new Error("Команда не найдена");
@@ -179,15 +180,17 @@ export function createTeamActions(
         return withLog(
           {
             ...previous,
-            teams: previous.teams.map((item) =>
-              item.id === teamId
-                ? {
-                    ...item,
-                    members: item.members.filter((player) => player.id !== signedInUser.id),
-                    updatedAt: new Date().toISOString(),
-                  }
-                : item,
-            ),
+            teams: deleted
+              ? previous.teams.filter((item) => item.id !== teamId)
+              : previous.teams.map((item) =>
+                  item.id === teamId
+                    ? {
+                        ...item,
+                        members: item.members.filter((player) => player.id !== signedInUser.id),
+                        updatedAt: new Date().toISOString(),
+                      }
+                    : item,
+                ),
           },
           fullName(signedInUser),
           "Выход",
@@ -196,8 +199,6 @@ export function createTeamActions(
           `${fullName(signedInUser)} покинул команду`,
         );
       });
-
-      window.location.reload();
     },
 
     // 6. УДАЛЕНИЕ УЧАСТНИКА
@@ -230,9 +231,6 @@ export function createTeamActions(
 
     // 7. ДОБАВЛЕНИЕ УЧАСТНИКА
     addTeamMember: async (teamId, userId) => {
-      const user = state.users.find((item) => item.id === userId);
-      if (!user) throw new Error("Пользователь не найден");
-
       const response = await fetch(`${BASE_URL}/teams/${teamId}/members`, {
         method: "POST",
         headers: {
@@ -244,24 +242,11 @@ export function createTeamActions(
 
       if (!response.ok) throw new Error("Ошибка добавления участника");
 
-      return commitAdmin(
-        "Изменение",
-        "Команда",
-        teamId,
-        `Добавлен участник ${fullName(user)}`,
-        (previous) => ({
-          ...previous,
-          teams: previous.teams.map((item) =>
-            item.id === teamId
-              ? {
-                  ...item,
-                  updatedAt: new Date().toISOString(),
-                  members: [...item.members, { id: user.id, name: fullName(user) }],
-                }
-              : item,
-          ),
-        }),
-      );
+      const updated = toTeam(await response.json());
+      return commitAdmin("Изменение", "Команда", teamId, "Участник добавлен", (previous) => ({
+        ...previous,
+        teams: previous.teams.map((item) => (item.id === teamId ? updated : item)),
+      }));
     },
 
     // 8. НАЗНАЧЕНИЕ КАПИТАНА

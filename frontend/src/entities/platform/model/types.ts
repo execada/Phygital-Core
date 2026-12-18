@@ -20,6 +20,7 @@ export interface PlatformState {
   feedback: Feedback[];
 }
 export interface TeamDraft {
+  discipline: string;
   name: string;
   playerIds: string[];
   captainId: string;
@@ -44,7 +45,7 @@ export interface PlatformActions {
   resetPassword: (id: string) => Promise<void>;
   deleteUser: (id: string) => Promise<void>;
   createTeam: (draft: TeamDraft) => Promise<void>;
-  createCaptainTeam: (name: string) => Promise<Team>;
+  createCaptainTeam: (name: string, discipline: string) => Promise<Team>;
   requestToJoinTeam: (teamId: string) => Promise<void>;
   sendInvitation: (teamId: string, recipientId: string) => Promise<void>;
   respondInvitation: (invitationId: string, response: "accepted" | "declined") => Promise<void>;

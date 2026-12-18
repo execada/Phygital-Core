@@ -20,18 +20,16 @@ export function InvitationsAdminContent() {
   const [query, setQuery] = useState(""),
     [status, setStatus] = useState("all");
   const rows = state.invitations.filter((item) => {
-    const team = state.teams.find((team) => team.id === item.teamId),
-      sender = state.users.find((user) => user.id === item.senderId),
-      recipient = state.users.find((user) => user.id === item.recipientId);
-    const haystack =
-      `${team?.name ?? ""} ${sender?.firstName ?? ""} ${sender?.lastName ?? ""} ${recipient?.firstName ?? ""} ${recipient?.lastName ?? ""}`.toLowerCase();
+    const haystack = [item.teamName, item.discipline, item.senderName, item.recipientName]
+      .join(" ")
+      .toLowerCase();
     return (status === "all" || item.status === status) && haystack.includes(query.toLowerCase());
   });
   return (
     <>
       <AdminPageHeader
         title="ПРИГЛАШЕНИЯ"
-        description="Связь команды, капитана и приглашённого игрока обновляется автоматически."
+        description="Приглашения капитанов и заявки игроков на вступление в команды."
       />
       <div className="admin-tools">
         <label>
@@ -62,15 +60,13 @@ export function InvitationsAdminContent() {
       </div>
       {rows.length ? (
         <DataTable
-          headers={["Команда", "Капитан", "Приглашённый игрок", "Дата отправки", "Статус"]}
+          headers={["Команда", "Капитан", "Игрок", "Дата отправки", "Статус"]}
           rows={rows.map((item) => {
-            const team = state.teams.find((team) => team.id === item.teamId),
-              sender = state.users.find((user) => user.id === item.senderId),
-              recipient = state.users.find((user) => user.id === item.recipientId);
+            const request = item.kind === "join_request";
             return [
-              team?.name ?? "Удалённая команда",
-              sender ? `${sender.firstName} ${sender.lastName}` : "—",
-              recipient ? `${recipient.firstName} ${recipient.lastName}` : "—",
+              [item.teamName, item.discipline].filter(Boolean).join(" · ") || "Удалённая команда",
+              (request ? item.recipientName : item.senderName) || "—",
+              (request ? item.senderName : item.recipientName) || "—",
               new Date(item.createdAt).toLocaleString("ru-RU"),
               <Badge
                 key={item.id}
@@ -90,7 +86,7 @@ export function InvitationsAdminContent() {
       ) : (
         <div className="admin-empty glass">
           <h2>Приглашений пока нет</h2>
-          <p>После отправки приглашения запись появится здесь без перезагрузки страницы.</p>
+          <p>Здесь отображаются приглашения и заявки на вступление.</p>
         </div>
       )}
     </>
