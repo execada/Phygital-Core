@@ -1,0 +1,100 @@
+.layout {
+  width: min(1160px, 92%);
+  margin: 0 auto clamp(3rem, 8vw, 7rem);
+  display: grid;
+  grid-template-columns: minmax(210px, 0.38fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1rem, 3vw, 2.5rem);
+  overflow-wrap: anywhere;
+}
+.contents,
+.document {
+  border: 1px solid #463056;
+  background: #160e20;
+  border-radius: 18px;
+}
+.contents {
+  position: sticky;
+  top: 6.5rem;
+  max-height: calc(100dvh - 8rem);
+  overflow: auto;
+  padding: 1.25rem;
+}
+.contents summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #f2e9ff;
+}
+.contents ol {
+  list-style: decimal;
+  margin: 1rem 0 0;
+  padding-inline-start: 1.6rem;
+}
+.contents li {
+  margin-block: 0.65rem;
+  padding-inline-start: 0.25rem;
+}
+.contents li::marker,
+.document li::marker {
+  color: #cf91fa;
+}
+.contents a {
+  color: #d9cde4;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.contents a:hover,
+.document a:hover {
+  color: white;
+  text-decoration: underline;
+}
+.document {
+  padding: clamp(1.2rem, 3.5vw, 3.25rem);
+  color: #dfd7e7;
+  line-height: 1.72;
+}
+.document section {
+  scroll-margin-top: 7rem;
+}
+.document section + section {
+  margin-top: 2rem;
+  padding-top: 2rem;
+  border-top: 1px solid #3d2a48;
+}
+.document h2 {
+  margin: 0 0 1rem;
+  color: #faf5ff;
+  font-size: clamp(1.35rem, 2.2vw, 2rem);
+  line-height: 1.23;
+}
+.document h3 {
+  margin: 1.3rem 0 0.3rem;
+  color: #e4c6ff;
+  font-size: 1.02rem;
+  line-height: 1.45;
+}
+.document p + p,
+.document ul {
+  margin-top: 0.85rem;
+}
+.document ul {
+  list-style: disc;
+  padding-inline-start: 1.4rem;
+}
+.document li + li {
+  margin-top: 0.45rem;
+}
+.document a {
+  color: #dbaaff;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+@media (max-width: 760px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .contents {
+    position: static;
+    max-height: none;
+  }
+}
