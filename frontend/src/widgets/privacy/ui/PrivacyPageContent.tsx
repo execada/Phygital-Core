@@ -1,22 +1,29 @@
-"use client";
+import { policySections } from "./policySections";
+import styles from "./PrivacyPageContent.module.css";
 
 export function PrivacyPageContent() {
   return (
-    <>
-      <article className="content-section legal glass">
-        <h2>Общие положения</h2>
-        <p>
-          Демонстрационная редакция. Перед публикацией текст должен быть утверждён владельцем
-          платформы.
-        </p>
-        <h2>Обрабатываемые данные</h2>
-        <p>Имя, email, телефон, сведения профиля и данные, необходимые для участия в турнирах.</p>
-        <h2>Ваши права</h2>
-        <p>
-          Вы можете запросить уточнение или удаление данных, если их хранение не требуется
-          законодательством.
-        </p>
+    <div className={styles.layout}>
+      <nav className={styles.contents} aria-label="Разделы политики">
+        <details open>
+          <summary>Содержание</summary>
+          <ol>
+            {policySections.map(({ id, title }) => (
+              <li key={id}>
+                <a href={`#${id}`}>{title}</a>
+              </li>
+            ))}
+          </ol>
+        </details>
+      </nav>
+      <article className={styles.document} aria-label={policySections[0].title}>
+        {policySections.map(({ id, title, content }) => (
+          <section key={id} id={id} aria-labelledby={`${id}-title`}>
+            <h2 id={`${id}-title`}>{title}</h2>
+            {content}
+          </section>
+        ))}
       </article>
-    </>
+    </div>
   );
 }
